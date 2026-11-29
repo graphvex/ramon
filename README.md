@@ -3,6 +3,8 @@
 Dedicated off-main-thread animation, keyframe, and 2D/3D rigid-body physics
 engine for the `graphvex` stack.
 
+a little cheeky nod to Ramon Santamaria, the creator of Raylib and r* Library Stack
+
 ```bash
 # Build and run DarlingDemo (which compiles and exercises graphvex/ramon) from worktree/
 ./tools/shell/build_darling_demo.sh --headless
