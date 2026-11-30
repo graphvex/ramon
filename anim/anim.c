@@ -726,7 +726,7 @@ fn Anim_seek(Anim *anim, f32 timeSec)
         return;
 
     pthread_mutex_lock(anLock(anim));
-    f32 clamped = timeSec < 0.0f ? 0.0f : timeSec;
+    f32 clamped = (f32_isNan(timeSec) || timeSec < 0.0f) ? 0.0f : timeSec;
     f32 delay = anDelay(anim);
     f32 dur = anDuration(anim);
     anSetElapsed(anim, clamped);
@@ -762,11 +762,7 @@ bool Anim_step(Anim *anim, f32 dtSeconds)
         return false;
     }
 
-    f32 dt = dtSeconds;
-    if (dt < 0.0f)
-        dt = 0.0f;
-    if (dt > 0.1f)
-        dt = 0.1f;
+    f32 dt = f32_clamp(dtSeconds, 0.0f, 0.1f);
 
     f32 elapsed = anElapsed(anim) + dt;
     anSetElapsed(anim, elapsed);

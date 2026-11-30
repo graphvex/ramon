@@ -38,12 +38,7 @@ static const f32 CURVE_PI = 3.14159265358979323846f;
 
 static f32 clamp01(f32 t)
 {
-    if (t <= 0.0f)
-        return 0.0f;
-    if (t >= 1.0f)
-        return 1.0f;
-
-    return t;
+    return f32_clamp01(t);
 }
 
 static f32 evalBounceOut(f32 t)
@@ -235,12 +230,7 @@ f32 Curve_vel(CurveKind kind, CurveDir dir, f32 t)
 
 static u8 clampByte(f32 v)
 {
-    if (v <= 0.0f)
-        return 0u;
-    if (v >= 255.0f)
-        return 255u;
-
-    return (u8) (v + 0.5f);
+    return (u8) (f32_clamp(v, 0.0f, 255.0f) + 0.5f);
 }
 
 u32 Curve_lerpRGBA(u32 fromRGBA, u32 toRGBA, f32 t)
