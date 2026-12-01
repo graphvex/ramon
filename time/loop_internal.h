@@ -22,32 +22,28 @@ typedef struct SimStepper {
 } SimStepper;
 
 /**
- * Dedicated background fixed-timestep simulation loop state.
+ * Dedicated background simulation/animation loop state backed by vexspoke Timer.
  *
- * pthread_t thread                         - background simulation thread
+ * Timer *timer                             - owned vexspoke Timer (thread + Clock)
  * pthread_mutex_t lock                     - guards stepper table and state
- * pthread_cond_t wakeCond                  - parks thread at 0% CPU when idle
  * SimStepper steppers[SIM_LOOP_MAX_STEPPERS] - fixed-capacity stepper registry
  * f32 fixedDt                              - fixed simulation step (seconds)
  * f32 timeScale                            - virtual timescale multiplier
  * f32 simTime                              - accumulated simulation time
  * u64 tick                                 - monotonic simulation tick count
- * bool threadStarted                       - true while pthread is alive
- * bool stopRequested                       - true when shutdown is requested
+ * bool fixedStep                           - true = fixedDt * scale, false = Timer Clock dt
  * bool paused                              - true while simulation is frozen
  * bool active                              - true while any stepper needs ticks
  */
 struct SimLoop {
-    pthread_t thread;
+    Timer *timer;
     pthread_mutex_t lock;
-    pthread_cond_t wakeCond;
     SimStepper steppers[SIM_LOOP_MAX_STEPPERS];
     f32 fixedDt;
     f32 timeScale;
     f32 simTime;
     u64 tick;
-    bool threadStarted;
-    bool stopRequested;
+    bool fixedStep;
     bool paused;
     bool active;
 };

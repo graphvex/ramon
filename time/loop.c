@@ -2,18 +2,19 @@
 #include "time/loop_internal.h"
 #include "nio/ramon_memory.h"
 
+#include <math.h>
 #include <string.h>
-#include <time.h>
 
 ;;DEFINITION
 /**
  * ============================================================================
  * DEFINITION: SimLoop (graphvex/ramon/time/loop.c)
  * ============================================================================
- * Dedicated off-main-thread fixed-timestep simulation loop for ramon.
- * Executes registered Anim, Keyframe/Track, and physics steppers on its own
- * background pthread, parks on a condition variable (0% CPU) whenever every
- * stepper settles, and wakes immediately on command.
+ * Dedicated off-main-thread simulation and animation loop for ramon backed by
+ * vexspoke's Timer (thread + owned nanosecond Clock). Provides two distinct
+ * default timelines: SimLoop_physics (60 Hz fixed-step deterministic physics)
+ * and SimLoop_animation (120 Hz continuous linear dt for color shifts, opacity,
+ * and tweens). Parks at 0% CPU when every registered stepper settles.
  * ============================================================================
  */
 
@@ -22,100 +23,155 @@
  * ============================================================================
  * CLASS: SimLoop (ramon/time/loop.c)
  * ============================================================================
- * Fixed-timestep background worker loop + deterministic manual step entry.
+ * Timer-backed background worker loop + deterministic manual step entry.
  *
  * --CONSTRUCTORS-------------------------
- * public   SimLoop_0(...)            creates 60 Hz simulation loop
+ * public   SimLoop_0(...)            creates 60 Hz fixed-step simulation loop
  * public   SimLoop_1(...)            creates loop at custom tickRateHz
  *
  * --FUNCTIONS----------------------------
- * public   SimLoop_destroy(...)      stops thread and frees loop
- * public   SimLoop_default(...)      returns/starts default 60 Hz loop
- * public   SimLoop_shutdownDefault(...) shuts down default background loop
- * public   SimLoop_start(...)        spawns background pthread
- * public   SimLoop_stop(...)         signals stop and joins pthread
- * public   SimLoop_wake(...)         marks active and wakes parked thread
+ * public   SimLoop_destroy(...)      stops Timer and frees loop
+ * public   SimLoop_default(...)      returns/starts default 60 Hz physics loop
+ * public   SimLoop_physics(...)      alias for default 60 Hz physics loop
+ * public   SimLoop_shutdownDefault   shuts down default physics loop
+ * public   SimLoop_animation(...)    returns/starts 120 Hz linear animation loop
+ * public   SimLoop_shutdownAnimation shuts down default animation loop
+ * public   SimLoop_start(...)        starts owned Timer thread
+ * public   SimLoop_stop(...)         stops owned Timer thread (bounded wait)
+ * public   SimLoop_wake(...)         marks active and wakes Timer
  * public   SimLoop_register(...)     registers a stepper callback
  * public   SimLoop_unregister(...)   removes a stepper callback
- * public   SimLoop_setPaused(...)    freezes or resumes background stepping
- * public   SimLoop_setTimeScale(...) sets time multiplier
  * public   SimLoop_stepOnce(...)     runs one deterministic fixed step
  * public   SimLoop_rewindTick(...)   rewinds tick counter and simTime
+ *
+ * --GETTERS------------------------------
+ * public   SimLoop_timer(...)        returns owned vexspoke Timer
+ * public   SimLoop_clock(...)        returns Timer's owned Clock
+ * public   SimLoop_isRunning(...)    reports Timer running state
+ * public   SimLoop_isPaused(...)     reports paused state
+ * public   SimLoop_isFixedStep(...)  reports fixed vs continuous dt mode
+ * public   SimLoop_hasActive(...)    reports active stepper flag
+ * public   SimLoop_tick(...)         monotonic tick count
+ * public   SimLoop_simTime(...)      accumulated virtual seconds
+ * public   SimLoop_fixedDt(...)      configured fixed step seconds
+ * public   SimLoop_timeScale(...)    configured virtual timescale
+ *
+ * --SETTERS------------------------------
+ * public   SimLoop_setPaused(...)    pauses/resumes Timer and Clock
+ * public   SimLoop_setTimeScale(...) updates timescale on loop and Clock
+ * public   SimLoop_setFixedStep(...) toggles fixed vs continuous dt
  * ============================================================================
  */
 
 static SimLoop *s_defaultLoop = nullptr;
+static SimLoop *s_animationLoop = nullptr;
+
+;;GETTER
+static Timer *slTimer(const SimLoop *l)
+{
+    if (!l)
+        return nullptr;
+
+    return (*l).timer;
+}
+
+;;SETTER
+static fn slSetTimer(SimLoop *l, Timer *t)
+{
+    if (!l)
+        return;
+
+    (*l).timer = t;
+}
 
 ;;GETTER
 static pthread_mutex_t *slLock(SimLoop *l)
 {
-    return l ? &(*l).lock : nullptr;
-}
+    if (!l)
+        return nullptr;
 
-;;GETTER
-static pthread_cond_t *slCond(SimLoop *l)
-{
-    return l ? &(*l).wakeCond : nullptr;
-}
-
-;;GETTER
-static pthread_t *slThread(SimLoop *l)
-{
-    return l ? &(*l).thread : nullptr;
+    return &(*l).lock;
 }
 
 ;;GETTER
 static SimStepper *slStepperAt(SimLoop *l, u32 idx)
 {
-    return (l && idx < SIM_LOOP_MAX_STEPPERS) ? &(*l).steppers[idx] : nullptr;
+    if (!l || idx >= SIM_LOOP_MAX_STEPPERS)
+        return nullptr;
+
+    return &(*l).steppers[idx];
 }
 
 ;;GETTER
 static f32 slFixedDt(const SimLoop *l)
 {
-    return l ? (*l).fixedDt : (1.0f / 60.0f);
+    if (!l)
+        return 1.0f / 60.0f;
+
+    return (*l).fixedDt;
 }
 
 ;;GETTER
 static f32 slTimeScale(const SimLoop *l)
 {
-    return l ? (*l).timeScale : 1.0f;
+    if (!l)
+        return 1.0f;
+
+    return (*l).timeScale;
 }
 
 ;;GETTER
 static f32 slSimTime(const SimLoop *l)
 {
-    return l ? (*l).simTime : 0.0f;
+    if (!l)
+        return 0.0f;
+
+    return (*l).simTime;
 }
 
 ;;GETTER
 static u64 slTick(const SimLoop *l)
 {
-    return l ? (*l).tick : 0u;
+    if (!l)
+        return 0u;
+
+    return (*l).tick;
 }
 
 ;;GETTER
-static bool slThreadStarted(const SimLoop *l)
+static bool slFixedStep(const SimLoop *l)
 {
-    return l ? (*l).threadStarted : false;
+    if (!l)
+        return true;
+
+    return (*l).fixedStep;
 }
 
-;;GETTER
-static bool slStopRequested(const SimLoop *l)
+;;SETTER
+static fn slSetFixedStepFlag(SimLoop *l, bool fixed)
 {
-    return l ? (*l).stopRequested : true;
+    if (!l)
+        return;
+
+    (*l).fixedStep = fixed;
 }
 
 ;;GETTER
 static bool slPaused(const SimLoop *l)
 {
-    return l ? (*l).paused : false;
+    if (!l)
+        return false;
+
+    return (*l).paused;
 }
 
 ;;GETTER
 static bool slActive(const SimLoop *l)
 {
-    return l ? (*l).active : false;
+    if (!l)
+        return false;
+
+    return (*l).active;
 }
 
 ;;SETTER
@@ -139,18 +195,6 @@ static fn slSetClockState(SimLoop *l, u64 tick, f32 simTime)
 }
 
 ;;SETTER
-static fn slSetFlags(SimLoop *l, bool started, bool stopReq, bool paused, bool active)
-{
-    if (!l)
-        return;
-
-    (*l).threadStarted = started;
-    (*l).stopRequested = stopReq;
-    (*l).paused = paused;
-    (*l).active = active;
-}
-
-;;SETTER
 static fn slSetActive(SimLoop *l, bool active)
 {
     if (!l)
@@ -168,40 +212,31 @@ static fn slSetPausedFlag(SimLoop *l, bool paused)
     (*l).paused = paused;
 }
 
-;;SETTER
-static fn slSetStopFlag(SimLoop *l, bool stopReq)
-{
-    if (!l)
-        return;
-
-    (*l).stopRequested = stopReq;
-}
-
-;;SETTER
-static fn slSetStartedFlag(SimLoop *l, bool started)
-{
-    if (!l)
-        return;
-
-    (*l).threadStarted = started;
-}
-
 ;;GETTER
 static bool stOccupied(const SimStepper *s)
 {
-    return s ? (*s).occupied : false;
+    if (!s)
+        return false;
+
+    return (*s).occupied;
 }
 
 ;;GETTER
 static SimStepFn stFn(const SimStepper *s)
 {
-    return s ? (*s).fn : nullptr;
+    if (!s)
+        return nullptr;
+
+    return (*s).fn;
 }
 
 ;;GETTER
 static any stUserdata(const SimStepper *s)
 {
-    return s ? (*s).userdata : nullptr;
+    if (!s)
+        return nullptr;
+
+    return (*s).userdata;
 }
 
 ;;SETTER
@@ -215,9 +250,11 @@ static fn stSet(SimStepper *s, SimStepFn fnCb, any ud, bool occ)
     (*s).occupied = occ;
 }
 
-static bool runOneTickLocked(SimLoop *loop)
+static bool runOneStepLocked(SimLoop *loop, f32 dt)
 {
-    f32 dt = slFixedDt(loop) * slTimeScale(loop);
+    if (!isfinite(dt) || dt < 0.0f)
+        dt = 0.0f;
+
     u64 nextTick = slTick(loop) + 1u;
     f32 nextTime = slSimTime(loop) + dt;
     slSetClockState(loop, nextTick, nextTime);
@@ -227,6 +264,7 @@ static bool runOneTickLocked(SimLoop *loop)
         SimStepper *st = slStepperAt(loop, i);
         if (!stOccupied(st))
             continue;
+
         SimStepFn fnCb = stFn(st);
         if (fnCb && fnCb(nextTick, dt, stUserdata(st)))
             anyActive = true;
@@ -236,38 +274,35 @@ static bool runOneTickLocked(SimLoop *loop)
     return anyActive;
 }
 
-static any simLoopWorker(any arg)
+static bool simLoopOnTimerTick(Timer *timer, d64 dtSeconds, u64 tickIndex, any userdata)
 {
-    SimLoop *loop = (SimLoop*) arg;
+    (discard) timer;
+    (discard) tickIndex;
+    SimLoop *loop = (SimLoop*) userdata;
     if (!loop)
-        return nullptr;
+        return false;
 
     pthread_mutex_lock(slLock(loop));
-    while (!slStopRequested(loop)) {
-        if (slPaused(loop) || !slActive(loop)) {
-            pthread_cond_wait(slCond(loop), slLock(loop));
-            continue;
-        }
-
-        (discard) runOneTickLocked(loop);
-        if (slStopRequested(loop))
-            break;
-
-        f32 sleepSec = slFixedDt(loop);
-        if (sleepSec < 0.001f)
-            sleepSec = 0.001f;
-
-        struct timespec ts;
-        memset(&ts, 0, sizeof(ts));
-        clock_gettime(CLOCK_REALTIME, &ts);
-        i64 addNs = (i64) (sleepSec * 1000000000.0f);
-        i64 totalNs = (i64) ts.tv_nsec + addNs;
-        ts.tv_sec += (time_t) (totalNs / 1000000000ll);
-        ts.tv_nsec = (long) (totalNs % 1000000000ll);
-        pthread_cond_timedwait(slCond(loop), slLock(loop), &ts);
+    if (slPaused(loop) || !slActive(loop)) {
+        pthread_mutex_unlock(slLock(loop));
+        return false;
     }
+
+    f32 dt = 0.0f;
+    if (slFixedStep(loop)) {
+        dt = slFixedDt(loop) * slTimeScale(loop);
+    } else {
+        dt = (f32) dtSeconds;
+        if (dt > 0.1f)
+            dt = 0.1f;
+
+        if (dt <= 0.0f)
+            dt = slFixedDt(loop) * slTimeScale(loop);
+    }
+
+    bool keepGoing = runOneStepLocked(loop, dt);
     pthread_mutex_unlock(slLock(loop));
-    return nullptr;
+    return keepGoing;
 }
 
 ;;CONSTRUCTOR
@@ -280,10 +315,19 @@ SimLoop *SimLoop_1(f32 tickRateHz)
 
     memset(l, 0, sizeof(SimLoop));
     pthread_mutex_init(slLock(l), nullptr);
-    pthread_cond_init(slCond(l), nullptr);
     slSetTiming(l, 1.0f / hz, 1.0f);
     slSetClockState(l, 0u, 0.0f);
-    slSetFlags(l, false, false, false, false);
+    slSetFixedStepFlag(l, true);
+    slSetPausedFlag(l, false);
+    slSetActive(l, false);
+
+    Timer *t = Timer((d64) hz, simLoopOnTimerTick, l);
+    if (!t) {
+        pthread_mutex_destroy(slLock(l));
+        MemoryArena_free(Ramon_arena(), l);
+        return nullptr;
+    }
+    slSetTimer(l, t);
     return l;
 }
 
@@ -299,8 +343,11 @@ fn SimLoop_destroy(SimLoop *loop)
     if (!loop)
         return;
 
-    SimLoop_stop(loop);
-    pthread_cond_destroy(slCond(loop));
+    Timer *t = slTimer(loop);
+    slSetTimer(loop, nullptr);
+    if (t)
+        Timer_destroy(t);
+
     pthread_mutex_destroy(slLock(loop));
     MemoryArena_free(Ramon_arena(), loop);
 }
@@ -315,6 +362,11 @@ SimLoop *SimLoop_default()
     return s_defaultLoop;
 }
 
+SimLoop *SimLoop_physics()
+{
+    return SimLoop_default();
+}
+
 fn SimLoop_shutdownDefault()
 {
     if (s_defaultLoop != nullptr) {
@@ -323,22 +375,32 @@ fn SimLoop_shutdownDefault()
     }
 }
 
+SimLoop *SimLoop_animation()
+{
+    if (s_animationLoop == nullptr) {
+        s_animationLoop = SimLoop_1(120.0f);
+        if (s_animationLoop) {
+            SimLoop_setFixedStep(s_animationLoop, false);
+            (discard) SimLoop_start(s_animationLoop);
+        }
+    }
+    return s_animationLoop;
+}
+
+fn SimLoop_shutdownAnimation()
+{
+    if (s_animationLoop != nullptr) {
+        SimLoop_destroy(s_animationLoop);
+        s_animationLoop = nullptr;
+    }
+}
+
 bool SimLoop_start(SimLoop *loop)
 {
     if (!loop)
         return false;
 
-    pthread_mutex_lock(slLock(loop));
-    if (slThreadStarted(loop)) {
-        pthread_mutex_unlock(slLock(loop));
-        return true;
-    }
-    slSetStopFlag(loop, false);
-    i32 rc = pthread_create(slThread(loop), nullptr, simLoopWorker, loop);
-    if (rc == 0)
-        slSetStartedFlag(loop, true);
-    pthread_mutex_unlock(slLock(loop));
-    return rc == 0;
+    return Timer_start(slTimer(loop));
 }
 
 fn SimLoop_stop(SimLoop *loop)
@@ -346,18 +408,7 @@ fn SimLoop_stop(SimLoop *loop)
     if (!loop)
         return;
 
-    pthread_mutex_lock(slLock(loop));
-    bool started = slThreadStarted(loop);
-    slSetStopFlag(loop, true);
-    pthread_cond_broadcast(slCond(loop));
-    pthread_mutex_unlock(slLock(loop));
-
-    if (started) {
-        pthread_join(*slThread(loop), nullptr);
-        pthread_mutex_lock(slLock(loop));
-        slSetStartedFlag(loop, false);
-        pthread_mutex_unlock(slLock(loop));
-    }
+    Timer_stop(slTimer(loop));
 }
 
 fn SimLoop_wake(SimLoop *loop)
@@ -367,8 +418,8 @@ fn SimLoop_wake(SimLoop *loop)
 
     pthread_mutex_lock(slLock(loop));
     slSetActive(loop, true);
-    pthread_cond_signal(slCond(loop));
     pthread_mutex_unlock(slLock(loop));
+    Timer_wake(slTimer(loop));
 }
 
 i32 SimLoop_register(SimLoop *loop, SimStepFn stepFn, any userdata)
@@ -386,11 +437,13 @@ i32 SimLoop_register(SimLoop *loop, SimStepFn stepFn, any userdata)
             break;
         }
     }
-    if (found >= 0) {
+    if (found >= 0)
         slSetActive(loop, true);
-        pthread_cond_signal(slCond(loop));
-    }
+
     pthread_mutex_unlock(slLock(loop));
+    if (found >= 0)
+        Timer_wake(slTimer(loop));
+
     return found;
 }
 
@@ -412,9 +465,11 @@ fn SimLoop_setPaused(SimLoop *loop, bool paused)
 
     pthread_mutex_lock(slLock(loop));
     slSetPausedFlag(loop, paused);
-    if (!paused && slActive(loop))
-        pthread_cond_signal(slCond(loop));
+    bool shouldWake = !paused && slActive(loop);
     pthread_mutex_unlock(slLock(loop));
+    Timer_setPaused(slTimer(loop), paused);
+    if (shouldWake)
+        Timer_wake(slTimer(loop));
 }
 
 fn SimLoop_setTimeScale(SimLoop *loop, f32 scale)
@@ -422,9 +477,20 @@ fn SimLoop_setTimeScale(SimLoop *loop, f32 scale)
     if (!loop)
         return;
 
-    f32 clamped = scale < 0.0f ? 0.0f : scale;
+    f32 clamped = (isfinite(scale) && scale >= 0.0f) ? scale : 0.0f;
     pthread_mutex_lock(slLock(loop));
     slSetTiming(loop, slFixedDt(loop), clamped);
+    pthread_mutex_unlock(slLock(loop));
+    Timer_setTimeScale(slTimer(loop), (d64) clamped);
+}
+
+fn SimLoop_setFixedStep(SimLoop *loop, bool fixedStep)
+{
+    if (!loop)
+        return;
+
+    pthread_mutex_lock(slLock(loop));
+    slSetFixedStepFlag(loop, fixedStep);
     pthread_mutex_unlock(slLock(loop));
 }
 
@@ -434,7 +500,8 @@ bool SimLoop_stepOnce(SimLoop *loop)
         return false;
 
     pthread_mutex_lock(slLock(loop));
-    bool anyActive = runOneTickLocked(loop);
+    f32 dt = slFixedDt(loop) * slTimeScale(loop);
+    bool anyActive = runOneStepLocked(loop, dt);
     pthread_mutex_unlock(slLock(loop));
     return anyActive;
 }
@@ -449,16 +516,22 @@ fn SimLoop_rewindTick(SimLoop *loop, u64 tick, f32 simTime)
     pthread_mutex_unlock(slLock(loop));
 }
 
+Timer *SimLoop_timer(SimLoop *loop)
+{
+    return slTimer(loop);
+}
+
+Clock *SimLoop_clock(SimLoop *loop)
+{
+    return Timer_clock(slTimer(loop));
+}
+
 bool SimLoop_isRunning(const SimLoop *loop)
 {
     if (!loop)
         return false;
 
-    SimLoop *mut = (SimLoop*) loop;
-    pthread_mutex_lock(slLock(mut));
-    bool r = slThreadStarted(loop) && !slStopRequested(loop);
-    pthread_mutex_unlock(slLock(mut));
-    return r;
+    return Timer_isRunning(slTimer(loop));
 }
 
 bool SimLoop_isPaused(const SimLoop *loop)
@@ -471,6 +544,18 @@ bool SimLoop_isPaused(const SimLoop *loop)
     bool p = slPaused(loop);
     pthread_mutex_unlock(slLock(mut));
     return p;
+}
+
+bool SimLoop_isFixedStep(const SimLoop *loop)
+{
+    if (!loop)
+        return true;
+
+    SimLoop *mut = (SimLoop*) loop;
+    pthread_mutex_lock(slLock(mut));
+    bool f = slFixedStep(loop);
+    pthread_mutex_unlock(slLock(mut));
+    return f;
 }
 
 bool SimLoop_hasActive(const SimLoop *loop)
