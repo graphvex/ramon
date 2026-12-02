@@ -16,5 +16,6 @@
 #include "gravity/gravity.h"
 #include "move/body.h"
 #include "move/world.h"
+#include "move/scroll_physics.h"
 
 #endif
