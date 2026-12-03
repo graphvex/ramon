@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "move/body_internal.h"
 #include "nio/ramon_memory.h"
 
@@ -37,186 +38,268 @@
  * ============================================================================
  */
 
-static const f32 BODY_SLEEP_SPEED_SQ = 16.0f;
-static const f32 BODY_SLEEP_DELAY_SEC = 0.40f;
+private readonly f32 BODY_SLEEP_SPEED_SQ = 16.0f;
+private readonly f32 BODY_SLEEP_DELAY_SEC = 0.40f;
 
 ;;GETTER
-static pthread_mutex_t *bdLock(Body *b)
+private pthread_mutex_t *bdLock(Body b)
 {
-    return b ? &(*b).lock : nullptr;
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return nullptr;
+
+    return &(*d).lock;
 }
 
 ;;GETTER
-static BodyKind bdKind(const Body *b)
+private BodyKind bdKind(Body b)
 {
-    return b ? (*b).kind : BODY_STATIC;
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return BODY_STATIC;
+
+    return (*d).kind;
 }
 
 ;;GETTER
-static Bound bdBound(const Body *b)
+private Bound bdBound(Body b)
 {
     Bound empty;
     memset(&empty, 0, sizeof(Bound));
-    return b ? (*b).bound : empty;
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return empty;
+
+    return (*d).bound;
 }
 
 ;;SETTER
-static fn bdSetBound(Body *b, Bound bnd)
+private fn bdSetBound(Body b, Bound bnd)
 {
-    if (b)
-        (*b).bound = bnd;
-}
-
-;;GETTER
-static vec3f bdPos(const Body *b)
-{
-    return b ? (*b).position : vec3f(0.0f, 0.0f, 0.0f);
-}
-
-;;SETTER
-static fn bdSetPos(Body *b, vec3f pos)
-{
-    if (b)
-        (*b).position = pos;
-}
-
-;;GETTER
-static vec3f bdVel(const Body *b)
-{
-    return b ? (*b).velocity : vec3f(0.0f, 0.0f, 0.0f);
-}
-
-;;SETTER
-static fn bdSetVel(Body *b, vec3f vel)
-{
-    if (b)
-        (*b).velocity = vel;
-}
-
-;;GETTER
-static vec3f bdForce(const Body *b)
-{
-    return b ? (*b).forceAccum : vec3f(0.0f, 0.0f, 0.0f);
-}
-
-;;SETTER
-static fn bdSetForce(Body *b, vec3f f)
-{
-    if (b)
-        (*b).forceAccum = f;
-}
-
-;;GETTER
-static f32 bdMass(const Body *b)
-{
-    return b ? (*b).mass : 0.0f;
-}
-
-;;GETTER
-static f32 bdInvMass(const Body *b)
-{
-    return b ? (*b).invMass : 0.0f;
-}
-
-;;GETTER
-static f32 bdRestitution(const Body *b)
-{
-    return b ? (*b).restitution : 0.0f;
-}
-
-;;SETTER
-static fn bdSetRestitutionField(Body *b, f32 r)
-{
-    if (b)
-        (*b).restitution = r;
-}
-
-;;GETTER
-static f32 bdFriction(const Body *b)
-{
-    return b ? (*b).friction : 0.0f;
-}
-
-;;SETTER
-static fn bdSetFrictionField(Body *b, f32 f)
-{
-    if (b)
-        (*b).friction = f;
-}
-
-;;GETTER
-static f32 bdSleepTimer(const Body *b)
-{
-    return b ? (*b).sleepTimer : 0.0f;
-}
-
-;;SETTER
-static fn bdSetSleepState(Body *b, bool sleeping, f32 timer)
-{
-    if (!b)
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*b).sleeping = sleeping;
-    (*b).sleepTimer = timer;
+    (*d).bound = bnd;
 }
 
 ;;GETTER
-static bool bdSleeping(const Body *b)
+private vec3f bdPos(Body b)
 {
-    return b ? (*b).sleeping : true;
-}
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return vec3f(0.0f, 0.0f, 0.0f);
 
-;;GETTER
-static bool bdIs2D(const Body *b)
-{
-    return b ? (*b).is2D : false;
+    return (*d).position;
 }
 
 ;;SETTER
-static fn bdSetIs2D(Body *b, bool is2D)
+private fn bdSetPos(Body b, vec3f pos)
 {
-    if (b)
-        (*b).is2D = is2D;
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).position = pos;
 }
 
 ;;GETTER
-static BodySnapshot bdSnap(const Body *b)
+private vec3f bdVel(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return vec3f(0.0f, 0.0f, 0.0f);
+
+    return (*d).velocity;
+}
+
+;;SETTER
+private fn bdSetVel(Body b, vec3f vel)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).velocity = vel;
+}
+
+;;GETTER
+private vec3f bdForce(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return vec3f(0.0f, 0.0f, 0.0f);
+
+    return (*d).forceAccum;
+}
+
+;;SETTER
+private fn bdSetForce(Body b, vec3f f)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).forceAccum = f;
+}
+
+;;GETTER
+private f32 bdMass(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).mass;
+}
+
+;;GETTER
+private f32 bdInvMass(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).invMass;
+}
+
+;;GETTER
+private f32 bdRestitution(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).restitution;
+}
+
+;;SETTER
+private fn bdSetRestitutionField(Body b, f32 r)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).restitution = r;
+}
+
+;;GETTER
+private f32 bdFriction(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).friction;
+}
+
+;;SETTER
+private fn bdSetFrictionField(Body b, f32 f)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).friction = f;
+}
+
+;;GETTER
+private f32 bdSleepTimer(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).sleepTimer;
+}
+
+;;SETTER
+private fn bdSetSleepState(Body b, bool sleeping, f32 timer)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).sleeping = sleeping;
+    (*d).sleepTimer = timer;
+}
+
+;;GETTER
+private bool bdSleeping(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return true;
+
+    return (*d).sleeping;
+}
+
+;;GETTER
+private bool bdIs2D(Body b)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return false;
+
+    return (*d).is2D;
+}
+
+;;SETTER
+private fn bdSetIs2D(Body b, bool is2D)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).is2D = is2D;
+}
+
+;;GETTER
+private BodySnapshot bdSnap(Body b)
 {
     BodySnapshot empty;
     memset(&empty, 0, sizeof(BodySnapshot));
-    return b ? (*b).snap : empty;
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return empty;
+
+    return (*d).snap;
 }
 
 ;;SETTER
-static fn bdSetSnap(Body *b, BodySnapshot s)
+private fn bdSetSnap(Body b, BodySnapshot s)
 {
-    if (b)
-        (*b).snap = s;
-}
-
-;;SETTER
-static fn bdInitCore(Body *b, BodyKind kind, vec3f pos, f32 mass, Bound bound)
-{
-    if (!b)
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*b).kind = kind;
-    (*b).position = pos;
-    (*b).velocity = vec3f(0.0f, 0.0f, 0.0f);
-    (*b).forceAccum = vec3f(0.0f, 0.0f, 0.0f);
-    (*b).bound = bound;
-    f32 m = kind == BODY_DYNAMIC ? (mass > 0.001f ? mass : 1.0f) : 0.0f;
-    (*b).mass = m;
-    (*b).invMass = m > 0.0f ? (1.0f / m) : 0.0f;
-    (*b).restitution = 0.55f;
-    (*b).friction = 0.15f;
-    (*b).sleepTimer = 0.0f;
-    (*b).is2D = (Bound_kind(bound) == BOUND_CIRCLE || Bound_kind(bound) == BOUND_AABB2D);
-    (*b).sleeping = (kind == BODY_STATIC);
+    (*d).snap = s;
 }
 
 ;;SETTER
-static fn snapSet(BodySnapshot *s, vec3f pos, vec3f vel, bool sleeping)
+private fn bdInitCore(Body b, BodyKind kind, vec3f pos, f32 mass, Bound bound)
+{
+    BodyData *d = b.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).kind = kind;
+    (*d).position = pos;
+    (*d).velocity = vec3f(0.0f, 0.0f, 0.0f);
+    (*d).forceAccum = vec3f(0.0f, 0.0f, 0.0f);
+    (*d).bound = bound;
+    f32 m = kind == BODY_DYNAMIC ? (mass > 0.001f ? mass : 1.0f) : 0.0f;
+    (*d).mass = m;
+    (*d).invMass = m > 0.0f ? (1.0f / m) : 0.0f;
+    (*d).restitution = 0.55f;
+    (*d).friction = 0.15f;
+    (*d).sleepTimer = 0.0f;
+    (*d).is2D = (Bound_kind(bound) == BOUND_CIRCLE || Bound_kind(bound) == BOUND_AABB2D);
+    (*d).sleeping = (kind == BODY_STATIC);
+}
+
+;;SETTER
+private fn snapSet(BodySnapshot *s, vec3f pos, vec3f vel, bool sleeping)
 {
     if (!s)
         return;
@@ -227,24 +310,24 @@ static fn snapSet(BodySnapshot *s, vec3f pos, vec3f vel, bool sleeping)
 }
 
 ;;GETTER
-static vec3f snapPos(const BodySnapshot *s)
+private vec3f snapPos(const BodySnapshot *s)
 {
     return s ? (*s).position : vec3f(0.0f, 0.0f, 0.0f);
 }
 
 ;;GETTER
-static vec3f snapVel(const BodySnapshot *s)
+private vec3f snapVel(const BodySnapshot *s)
 {
     return s ? (*s).velocity : vec3f(0.0f, 0.0f, 0.0f);
 }
 
 ;;GETTER
-static bool snapSleeping(const BodySnapshot *s)
+private bool snapSleeping(const BodySnapshot *s)
 {
     return s ? (*s).sleeping : true;
 }
 
-static fn publishLocked(Body *b)
+private fn publishLocked(Body b)
 {
     BodySnapshot s;
     memset(&s, 0, sizeof(BodySnapshot));
@@ -252,30 +335,35 @@ static fn publishLocked(Body *b)
     bdSetSnap(b, s);
 }
 
-static Body *bodyAlloc(BodyKind kind, vec3f pos, f32 mass, Bound bound)
+private Body bodyAlloc(BodyKind kind, vec3f pos, f32 mass, Bound bound)
 {
-    Body *b = (Body*) MemoryArena_alloc(Ramon_arena(), 0, sizeof(Body));
-    if (!b)
-        return nullptr;
+    BodyData *d = (BodyData*) MemoryArena_alloc(
+        Ramon_arena(), TYPE_BYTE_ARRAY, sizeof(BodyData));
+    if (!d)
+        return Body_zero();
 
-    memset(b, 0, sizeof(Body));
+    memset(d, 0, sizeof(BodyData));
+    Body b = Body_zero();
+    b.id = TYPE_BYTE_ARRAY;
+    b.pointer = d;
+
     pthread_mutex_init(bdLock(b), nullptr);
     bdInitCore(b, kind, pos, mass, bound);
     publishLocked(b);
     return b;
 }
 
-Body *Body_static(vec3f position, Bound bound)
+Body Body_static(vec3f position, Bound bound)
 {
     return bodyAlloc(BODY_STATIC, position, 0.0f, bound);
 }
 
-Body *Body_kinematic(vec3f position, Bound bound)
+Body Body_kinematic(vec3f position, Bound bound)
 {
     return bodyAlloc(BODY_KINEMATIC, position, 0.0f, bound);
 }
 
-Body *Body_dynamic(vec3f position, f32 mass, Bound bound)
+Body Body_dynamic(vec3f position, f32 mass, Bound bound)
 {
     return bodyAlloc(BODY_DYNAMIC, position, mass, bound);
 }
@@ -286,13 +374,17 @@ fn Body_destroy(Body *body)
     if (!body)
         return;
 
-    pthread_mutex_destroy(bdLock(body));
-    MemoryArena_free(Ramon_arena(), body);
+    Body h = *body;
+    if (!h.pointer || h.pointer == FREED)
+        return;
+
+    pthread_mutex_destroy(bdLock(*body));
+    (discard) Object_free(*body);
 }
 
-fn Body_set2D(Body *body, bool is2D)
+fn Body_set2D(Body body, bool is2D)
 {
-    if (!body)
+    if (!body.pointer || body.pointer == FREED)
         return;
 
     pthread_mutex_lock(bdLock(body));
@@ -309,9 +401,9 @@ fn Body_set2D(Body *body, bool is2D)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_setPosition(Body *body, vec3f position)
+fn Body_setPosition(Body body, vec3f position)
 {
-    if (!body)
+    if (!body.pointer || body.pointer == FREED)
         return;
 
     pthread_mutex_lock(bdLock(body));
@@ -324,9 +416,9 @@ fn Body_setPosition(Body *body, vec3f position)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_setVelocity(Body *body, vec3f velocity)
+fn Body_setVelocity(Body body, vec3f velocity)
 {
-    if (!body || bdKind(body) == BODY_STATIC)
+    if (!body.pointer || body.pointer == FREED || bdKind(body) == BODY_STATIC)
         return;
 
     pthread_mutex_lock(bdLock(body));
@@ -338,9 +430,9 @@ fn Body_setVelocity(Body *body, vec3f velocity)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_applyForce(Body *body, vec3f force)
+fn Body_applyForce(Body body, vec3f force)
 {
-    if (!body || bdKind(body) != BODY_DYNAMIC)
+    if (!body.pointer || body.pointer == FREED || bdKind(body) != BODY_DYNAMIC)
         return;
 
     pthread_mutex_lock(bdLock(body));
@@ -351,9 +443,9 @@ fn Body_applyForce(Body *body, vec3f force)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_applyImpulse(Body *body, vec3f impulse)
+fn Body_applyImpulse(Body body, vec3f impulse)
 {
-    if (!body || bdKind(body) != BODY_DYNAMIC)
+    if (!body.pointer || body.pointer == FREED || bdKind(body) != BODY_DYNAMIC)
         return;
 
     pthread_mutex_lock(bdLock(body));
@@ -366,9 +458,9 @@ fn Body_applyImpulse(Body *body, vec3f impulse)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_setRestitution(Body *body, f32 restitution)
+fn Body_setRestitution(Body body, f32 restitution)
 {
-    if (!body)
+    if (!body.pointer || body.pointer == FREED)
         return;
 
     f32 r = restitution < 0.0f ? 0.0f : (restitution > 1.0f ? 1.0f : restitution);
@@ -377,9 +469,9 @@ fn Body_setRestitution(Body *body, f32 restitution)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_setFriction(Body *body, f32 friction)
+fn Body_setFriction(Body body, f32 friction)
 {
-    if (!body)
+    if (!body.pointer || body.pointer == FREED)
         return;
 
     f32 f = friction < 0.0f ? 0.0f : (friction > 1.0f ? 1.0f : friction);
@@ -388,9 +480,9 @@ fn Body_setFriction(Body *body, f32 friction)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_setBound(Body *body, Bound bound)
+fn Body_setBound(Body body, Bound bound)
 {
-    if (!body)
+    if (!body.pointer || body.pointer == FREED)
         return;
 
     pthread_mutex_lock(bdLock(body));
@@ -398,9 +490,9 @@ fn Body_setBound(Body *body, Bound bound)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_wake(Body *body)
+fn Body_wake(Body body)
 {
-    if (!body || bdKind(body) == BODY_STATIC)
+    if (!body.pointer || body.pointer == FREED || bdKind(body) == BODY_STATIC)
         return;
 
     pthread_mutex_lock(bdLock(body));
@@ -409,9 +501,9 @@ fn Body_wake(Body *body)
     pthread_mutex_unlock(bdLock(body));
 }
 
-fn Body_internalStepPrep(Body *b, vec3f fieldAccel, f32 dt)
+fn Body_internalStepPrep(Body b, vec3f fieldAccel, f32 dt)
 {
-    if (!b || bdKind(b) == BODY_STATIC || bdSleeping(b))
+    if (!b.pointer || b.pointer == FREED || bdKind(b) == BODY_STATIC || bdSleeping(b))
         return;
 
     pthread_mutex_lock(bdLock(b));
@@ -438,9 +530,9 @@ fn Body_internalStepPrep(Body *b, vec3f fieldAccel, f32 dt)
     pthread_mutex_unlock(bdLock(b));
 }
 
-fn Body_internalApplyCorrection(Body *b, vec3f posDelta, vec3f velDelta)
+fn Body_internalApplyCorrection(Body b, vec3f posDelta, vec3f velDelta)
 {
-    if (!b || bdKind(b) != BODY_DYNAMIC)
+    if (!b.pointer || b.pointer == FREED || bdKind(b) != BODY_DYNAMIC)
         return;
 
     pthread_mutex_lock(bdLock(b));
@@ -455,9 +547,9 @@ fn Body_internalApplyCorrection(Body *b, vec3f posDelta, vec3f velDelta)
     pthread_mutex_unlock(bdLock(b));
 }
 
-fn Body_internalUpdateSleep(Body *b, f32 dt)
+fn Body_internalUpdateSleep(Body b, f32 dt)
 {
-    if (!b || bdKind(b) != BODY_DYNAMIC)
+    if (!b.pointer || b.pointer == FREED || bdKind(b) != BODY_DYNAMIC)
         return;
 
     pthread_mutex_lock(bdLock(b));
@@ -476,9 +568,9 @@ fn Body_internalUpdateSleep(Body *b, f32 dt)
     pthread_mutex_unlock(bdLock(b));
 }
 
-fn Body_internalPublish(Body *b)
+fn Body_internalPublish(Body b)
 {
-    if (!b)
+    if (!b.pointer || b.pointer == FREED)
         return;
 
     pthread_mutex_lock(bdLock(b));
@@ -486,9 +578,9 @@ fn Body_internalPublish(Body *b)
     pthread_mutex_unlock(bdLock(b));
 }
 
-fn Body_internalRestore(Body *b, const BodySnapshot *snap)
+fn Body_internalRestore(Body b, const BodySnapshot *snap)
 {
-    if (!b || !snap)
+    if (!b.pointer || b.pointer == FREED || !snap)
         return;
 
     pthread_mutex_lock(bdLock(b));
@@ -500,69 +592,68 @@ fn Body_internalRestore(Body *b, const BodySnapshot *snap)
     pthread_mutex_unlock(bdLock(b));
 }
 
-BodySnapshot Body_readSnapshot(const Body *body)
+BodySnapshot Body_readSnapshot(Body body)
 {
     BodySnapshot out;
     memset(&out, 0, sizeof(BodySnapshot));
-    if (!body)
+    if (!body.pointer || body.pointer == FREED)
         return out;
 
-    Body *mut = (Body*) body;
-    pthread_mutex_lock(bdLock(mut));
+    pthread_mutex_lock(bdLock(body));
     out = bdSnap(body);
-    pthread_mutex_unlock(bdLock(mut));
+    pthread_mutex_unlock(bdLock(body));
     return out;
 }
 
-vec3f Body_position(const Body *body)
+vec3f Body_position(Body body)
 {
     BodySnapshot s = Body_readSnapshot(body);
     return snapPos(&s);
 }
 
-vec3f Body_velocity(const Body *body)
+vec3f Body_velocity(Body body)
 {
     BodySnapshot s = Body_readSnapshot(body);
     return snapVel(&s);
 }
 
-bool Body_isSleeping(const Body *body)
+bool Body_isSleeping(Body body)
 {
     BodySnapshot s = Body_readSnapshot(body);
     return snapSleeping(&s);
 }
 
-bool Body_is2D(const Body *body)
+bool Body_is2D(Body body)
 {
     return bdIs2D(body);
 }
 
-BodyKind Body_kind(const Body *body)
+BodyKind Body_kind(Body body)
 {
     return bdKind(body);
 }
 
-Bound Body_bound(const Body *body)
+Bound Body_bound(Body body)
 {
     return bdBound(body);
 }
 
-f32 Body_mass(const Body *body)
+f32 Body_mass(Body body)
 {
     return bdMass(body);
 }
 
-f32 Body_invMass(const Body *body)
+f32 Body_invMass(Body body)
 {
     return bdInvMass(body);
 }
 
-f32 Body_restitution(const Body *body)
+f32 Body_restitution(Body body)
 {
     return bdRestitution(body);
 }
 
-f32 Body_friction(const Body *body)
+f32 Body_friction(Body body)
 {
     return bdFriction(body);
 }

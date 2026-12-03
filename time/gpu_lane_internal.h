@@ -8,7 +8,7 @@
  *
  * vthread worker - owned VTHREAD_ROLE_RAMON CPU+GPU lane
  */
-struct RamonGpuLane {
+struct RamonGpuLaneData {
     vthread worker;
 };
 

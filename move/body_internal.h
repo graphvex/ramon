@@ -22,7 +22,7 @@
  * bool sleeping        - true when settled at rest
  * BodySnapshot snap    - latest published snapshot
  */
-struct Body {
+struct BodyData {
     pthread_mutex_t lock;
     BodyKind kind;
     Bound bound;
@@ -40,10 +40,10 @@ struct Body {
 };
 
 /** Internal World-only integration helpers (called on SimLoop thread). */
-fn Body_internalStepPrep(Body *b, vec3f fieldAccel, f32 dt);
-fn Body_internalApplyCorrection(Body *b, vec3f posDelta, vec3f velDelta);
-fn Body_internalUpdateSleep(Body *b, f32 dt);
-fn Body_internalPublish(Body *b);
-fn Body_internalRestore(Body *b, const BodySnapshot *snap);
+fn Body_internalStepPrep(Body b, vec3f fieldAccel, f32 dt);
+fn Body_internalApplyCorrection(Body b, vec3f posDelta, vec3f velDelta);
+fn Body_internalUpdateSleep(Body b, f32 dt);
+fn Body_internalPublish(Body b);
+fn Body_internalRestore(Body b, const BodySnapshot *snap);
 
 #endif

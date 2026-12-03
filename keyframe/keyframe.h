@@ -56,46 +56,53 @@ typedef struct TrackSnapshot {
 } TrackSnapshot;
 
 ;;CLASSNAME("Track")
+CLASS(Track);
 
-typedef struct Track Track;
+static inline Track Track_zero()
+{
+    Track out;
+    out.id = 0;
+    out.pointer = nullptr;
+    return out;
+}
 
-Track *Track_0();
+Track Track_0();
 #define Track(...) CONSTRUCTOR_DISPATCH(Track, __VA_ARGS__)
 fn Track_destroy(Track *track);
 
 /** Keyframe authoring (kept sorted by timeSec) */
-bool Track_addKeyframe(Track *track, f32 timeSec, f32 value, u32 colorRGBA,
+bool Track_addKeyframe(Track track, f32 timeSec, f32 value, u32 colorRGBA,
                        CurveKind curve, CurveDir dir);
-fn Track_clearKeyframes(Track *track);
-u32 Track_keyframeCount(const Track *track);
+fn Track_clearKeyframes(Track track);
+u32 Track_keyframeCount(Track track);
 
 /** Background SimLoop & TimeCache integration */
-bool Track_attach(Track *track, SimLoop *loop);
-fn Track_detach(Track *track);
-bool Track_enableCache(Track *track, u32 maxTicks);
-bool Track_backtrack(Track *track, u64 tick);
-u64 Track_oldestCachedTick(const Track *track);
-u64 Track_newestCachedTick(const Track *track);
-u32 Track_cachedCount(const Track *track);
+bool Track_attach(Track track, SimLoop loop);
+fn Track_detach(Track track);
+bool Track_enableCache(Track track, u32 maxTicks);
+bool Track_backtrack(Track track, u64 tick);
+u64 Track_oldestCachedTick(Track track);
+u64 Track_newestCachedTick(Track track);
+u32 Track_cachedCount(Track track);
 
 /** Playback & deterministic scrub */
-fn Track_setLoop(Track *track, bool loop);
-fn Track_setPingPong(Track *track, bool pingPong);
-fn Track_start(Track *track);
-fn Track_restart(Track *track);
-fn Track_pause(Track *track);
-fn Track_resume(Track *track);
-fn Track_stop(Track *track);
-fn Track_seek(Track *track, f32 timeSec);
-bool Track_step(Track *track, u64 tick, f32 dtSeconds);
+fn Track_setLoop(Track track, bool loop);
+fn Track_setPingPong(Track track, bool pingPong);
+fn Track_start(Track track);
+fn Track_restart(Track track);
+fn Track_pause(Track track);
+fn Track_resume(Track track);
+fn Track_stop(Track track);
+fn Track_seek(Track track, f32 timeSec);
+bool Track_step(Track track, u64 tick, f32 dtSeconds);
 
 /** Thread-safe snapshot & queries */
-TrackSnapshot Track_readSnapshot(const Track *track);
-f32 Track_value(const Track *track);
-f32 Track_velocity(const Track *track);
-u32 Track_color(const Track *track);
-f32 Track_time(const Track *track);
-f32 Track_duration(const Track *track);
-AnimState Track_state(const Track *track);
+TrackSnapshot Track_readSnapshot(Track track);
+f32 Track_value(Track track);
+f32 Track_velocity(Track track);
+u32 Track_color(Track track);
+f32 Track_time(Track track);
+f32 Track_duration(Track track);
+AnimState Track_state(Track track);
 
 #endif

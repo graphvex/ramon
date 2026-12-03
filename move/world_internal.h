@@ -20,10 +20,10 @@ typedef struct WorldSnapshot {
  * Private state of a 2D/3D physics World.
  *
  * pthread_mutex_t lock                  - guards body/field lists and stepping
- * SimLoop *loop                         - optional attached background SimLoop
+ * SimLoop loop                          - optional attached background SimLoop
  * i32 loopSlot                          - registered slot id (-1 if detached)
- * TimeCache *cache                      - optional tick-indexed backtrack cache
- * Body *bodies[WORLD_MAX_BODIES]        - borrowed Body pointers
+ * TimeCache cache                       - optional tick-indexed backtrack cache
+ * Body bodies[WORLD_MAX_BODIES]         - borrowed Body handles
  * u32 bodyCount                         - active body count
  * GravityField fields[WORLD_MAX_FIELDS] - active force fields
  * u32 fieldCount                        - active field count
@@ -32,12 +32,12 @@ typedef struct WorldSnapshot {
  * vec3f boundsMin                       - arena box minimum corner
  * vec3f boundsMax                       - arena box maximum corner
  */
-struct World {
+struct WorldData {
     pthread_mutex_t lock;
-    SimLoop *loop;
+    SimLoop loop;
     i32 loopSlot;
-    TimeCache *cache;
-    Body *bodies[WORLD_MAX_BODIES];
+    TimeCache cache;
+    Body bodies[WORLD_MAX_BODIES];
     u32 bodyCount;
     GravityField fields[WORLD_MAX_FIELDS];
     u32 fieldCount;

@@ -49,62 +49,69 @@ typedef struct AnimSnapshot {
 } AnimSnapshot;
 
 ;;CLASSNAME("Anim")
+CLASS(Anim);
 
-typedef struct Anim Anim;
+static inline Anim Anim_zero()
+{
+    Anim out;
+    out.id = 0;
+    out.pointer = nullptr;
+    return out;
+}
 
-Anim *Anim_0();
-Anim *Anim_5(f32 from, f32 to, f32 durationSec, CurveKind kind, CurveDir dir);
+Anim Anim_0();
+Anim Anim_5(f32 from, f32 to, f32 durationSec, CurveKind kind, CurveDir dir);
 #define Anim(...) CONSTRUCTOR_DISPATCH(Anim, __VA_ARGS__)
 
-Anim *Anim_color(u32 fromRGBA, u32 toRGBA, f32 durationSec,
-                 CurveKind kind, CurveDir dir);
-Anim *Anim_vec2(vec2f from, vec2f to, f32 durationSec,
+Anim Anim_color(u32 fromRGBA, u32 toRGBA, f32 durationSec,
                 CurveKind kind, CurveDir dir);
-Anim *Anim_vec3(vec3f from, vec3f to, f32 durationSec,
-                CurveKind kind, CurveDir dir);
+Anim Anim_vec2(vec2f from, vec2f to, f32 durationSec,
+               CurveKind kind, CurveDir dir);
+Anim Anim_vec3(vec3f from, vec3f to, f32 durationSec,
+               CurveKind kind, CurveDir dir);
 fn Anim_destroy(Anim *anim);
 
 /** Background SimLoop attachment */
-bool Anim_attach(Anim *anim, SimLoop *loop);
-fn Anim_detach(Anim *anim);
+bool Anim_attach(Anim anim, SimLoop loop);
+fn Anim_detach(Anim anim);
 
 /** Configuration */
-fn Anim_setRange(Anim *anim, f32 from, f32 to);
-fn Anim_setColorRange(Anim *anim, u32 fromRGBA, u32 toRGBA);
-fn Anim_setVec2Range(Anim *anim, vec2f from, vec2f to);
-fn Anim_setVec3Range(Anim *anim, vec3f from, vec3f to);
-fn Anim_setDuration(Anim *anim, f32 durationSec);
-fn Anim_setDelay(Anim *anim, f32 delaySec);
-fn Anim_setCurve(Anim *anim, CurveKind kind, CurveDir dir);
-fn Anim_setSpring(Anim *anim, f32 stiffness, f32 damping);
-fn Anim_setLoop(Anim *anim, bool loop);
-fn Anim_setPingPong(Anim *anim, bool pingPong);
+fn Anim_setRange(Anim anim, f32 from, f32 to);
+fn Anim_setColorRange(Anim anim, u32 fromRGBA, u32 toRGBA);
+fn Anim_setVec2Range(Anim anim, vec2f from, vec2f to);
+fn Anim_setVec3Range(Anim anim, vec3f from, vec3f to);
+fn Anim_setDuration(Anim anim, f32 durationSec);
+fn Anim_setDelay(Anim anim, f32 delaySec);
+fn Anim_setCurve(Anim anim, CurveKind kind, CurveDir dir);
+fn Anim_setSpring(Anim anim, f32 stiffness, f32 damping);
+fn Anim_setLoop(Anim anim, bool loop);
+fn Anim_setPingPong(Anim anim, bool pingPong);
 
 /** Playback & deterministic scrub/step */
-fn Anim_start(Anim *anim);
-fn Anim_restart(Anim *anim);
-fn Anim_pause(Anim *anim);
-fn Anim_resume(Anim *anim);
-fn Anim_stop(Anim *anim);
-fn Anim_reverse(Anim *anim);
-fn Anim_seek(Anim *anim, f32 timeSec);
-bool Anim_step(Anim *anim, f32 dtSeconds);
+fn Anim_start(Anim anim);
+fn Anim_restart(Anim anim);
+fn Anim_pause(Anim anim);
+fn Anim_resume(Anim anim);
+fn Anim_stop(Anim anim);
+fn Anim_reverse(Anim anim);
+fn Anim_seek(Anim anim, f32 timeSec);
+bool Anim_step(Anim anim, f32 dtSeconds);
 
 /** Thread-safe snapshot & backtrack restore */
-AnimSnapshot Anim_readSnapshot(const Anim *anim);
-fn Anim_restoreSnapshot(Anim *anim, const AnimSnapshot *snap);
+AnimSnapshot Anim_readSnapshot(Anim anim);
+fn Anim_restoreSnapshot(Anim anim, const AnimSnapshot *snap);
 
 /** Thread-safe convenience queries */
-AnimState Anim_state(const Anim *anim);
-bool Anim_isRunning(const Anim *anim);
-f32 Anim_progress(const Anim *anim);
-f32 Anim_value(const Anim *anim);
-f32 Anim_velocity(const Anim *anim);
-u32 Anim_colorValue(const Anim *anim);
-vec2f Anim_vec2Value(const Anim *anim);
-vec3f Anim_vec3Value(const Anim *anim);
-CurveKind Anim_curveKind(const Anim *anim);
-CurveDir Anim_curveDir(const Anim *anim);
-f32 Anim_duration(const Anim *anim);
+AnimState Anim_state(Anim anim);
+bool Anim_isRunning(Anim anim);
+f32 Anim_progress(Anim anim);
+f32 Anim_value(Anim anim);
+f32 Anim_velocity(Anim anim);
+u32 Anim_colorValue(Anim anim);
+vec2f Anim_vec2Value(Anim anim);
+vec3f Anim_vec3Value(Anim anim);
+CurveKind Anim_curveKind(Anim anim);
+CurveDir Anim_curveDir(Anim anim);
+f32 Anim_duration(Anim anim);
 
 #endif

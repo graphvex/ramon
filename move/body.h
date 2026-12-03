@@ -43,36 +43,43 @@ typedef struct BodySnapshot {
 } BodySnapshot;
 
 ;;CLASSNAME("Body")
+CLASS(Body);
 
-typedef struct Body Body;
+static inline Body Body_zero()
+{
+    Body out;
+    out.id = 0;
+    out.pointer = nullptr;
+    return out;
+}
 
-Body *Body_static(vec3f position, Bound bound);
-Body *Body_kinematic(vec3f position, Bound bound);
-Body *Body_dynamic(vec3f position, f32 mass, Bound bound);
+Body Body_static(vec3f position, Bound bound);
+Body Body_kinematic(vec3f position, Bound bound);
+Body Body_dynamic(vec3f position, f32 mass, Bound bound);
 fn Body_destroy(Body *body);
 
 /** Configuration & impulses */
-fn Body_set2D(Body *body, bool is2D);
-fn Body_setPosition(Body *body, vec3f position);
-fn Body_setVelocity(Body *body, vec3f velocity);
-fn Body_applyForce(Body *body, vec3f force);
-fn Body_applyImpulse(Body *body, vec3f impulse);
-fn Body_setRestitution(Body *body, f32 restitution);
-fn Body_setFriction(Body *body, f32 friction);
-fn Body_setBound(Body *body, Bound bound);
-fn Body_wake(Body *body);
+fn Body_set2D(Body body, bool is2D);
+fn Body_setPosition(Body body, vec3f position);
+fn Body_setVelocity(Body body, vec3f velocity);
+fn Body_applyForce(Body body, vec3f force);
+fn Body_applyImpulse(Body body, vec3f impulse);
+fn Body_setRestitution(Body body, f32 restitution);
+fn Body_setFriction(Body body, f32 friction);
+fn Body_setBound(Body body, Bound bound);
+fn Body_wake(Body body);
 
 /** Thread-safe reads */
-BodySnapshot Body_readSnapshot(const Body *body);
-vec3f Body_position(const Body *body);
-vec3f Body_velocity(const Body *body);
-bool Body_isSleeping(const Body *body);
-bool Body_is2D(const Body *body);
-BodyKind Body_kind(const Body *body);
-Bound Body_bound(const Body *body);
-f32 Body_mass(const Body *body);
-f32 Body_invMass(const Body *body);
-f32 Body_restitution(const Body *body);
-f32 Body_friction(const Body *body);
+BodySnapshot Body_readSnapshot(Body body);
+vec3f Body_position(Body body);
+vec3f Body_velocity(Body body);
+bool Body_isSleeping(Body body);
+bool Body_is2D(Body body);
+BodyKind Body_kind(Body body);
+Bound Body_bound(Body body);
+f32 Body_mass(Body body);
+f32 Body_invMass(Body body);
+f32 Body_restitution(Body body);
+f32 Body_friction(Body body);
 
 #endif

@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "anim/anim_internal.h"
 #include "nio/ramon_memory.h"
 
@@ -26,17 +27,10 @@
  * restore.
  *
  * --CONSTRUCTORS-------------------------
- * public   Anim_0(...)               creates idle scalar Anim
- * public   Anim_5(...)               creates scalar Anim with curve & dir
- * public   Anim_color(...)           creates RGBA8 color Anim
- * public   Anim_vec2(...)            creates lib vec2f Anim
- * public   Anim_vec3(...)            creates lib vec3f Anim
- *
- * --FUNCTIONS----------------------------
+ * public   Anim_0(...)               creates idle scalar Anim public   Anim_5(...)               creates scalar Anim with curve & dir
+ * public   Anim_color(...)           creates RGBA8 color Anim public   Anim_vec2(...)            creates lib vec2f Anim public   Anim_vec3(...)            creates lib vec3f Anim * --FUNCTIONS----------------------------
  * public   Anim_destroy(...)         detaches from SimLoop and frees
- * public   Anim_attach(...)          registers stepper on background SimLoop
- * public   Anim_detach(...)          unregisters stepper from SimLoop
- * public   Anim_step(...)            advances timeline by dtSeconds
+ * public   Anim_attach(...)          registers stepper on background SimLoop public   Anim_detach(...)          unregisters stepper from SimLoop public   Anim_step(...)            advances timeline by dtSeconds
  * public   Anim_seek(...)            scrubs timeline deterministically
  * public   Anim_readSnapshot(...)    thread-safe snapshot copy
  * public   Anim_restoreSnapshot(...) restores timeline from cached snapshot
@@ -44,283 +38,395 @@
  */
 
 ;;GETTER
-static pthread_mutex_t *anLock(Anim *a)
+static pthread_mutex_t *anLock(Anim a)
 {
-    return a ? &(*a).lock : nullptr;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return nullptr;
+
+    return &(*d).lock;
 }
 
 ;;GETTER
-static SimLoop *anLoop(const Anim *a)
+static SimLoop anLoop(Anim a)
 {
-    return a ? (*a).loop : nullptr;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return SimLoop_zero();
+
+    return (*d).loop;
 }
 
 ;;GETTER
-static i32 anLoopSlot(const Anim *a)
+static i32 anLoopSlot(Anim a)
 {
-    return a ? (*a).loopSlot : -1;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return -1;
+
+    return (*d).loopSlot;
 }
 
 ;;SETTER
-static fn anSetLoopBinding(Anim *a, SimLoop *loop, i32 slot)
+static fn anSetLoopBinding(Anim a, SimLoop loop, i32 slot)
 {
-    if (!a)
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*a).loop = loop;
-    (*a).loopSlot = slot;
+    (*d).loop = loop;
+    (*d).loopSlot = slot;
 }
 
 ;;SETTER
-static fn anSetValKind(Anim *a, AnimValueKind k)
+static fn anSetValKind(Anim a, AnimValueKind k)
 {
-    if (a)
-        (*a).valKind = k;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).valKind = k;
 }
 
 ;;GETTER
-static CurveKind anCurveKind(const Anim *a)
+static CurveKind anCurveKind(Anim a)
 {
-    return a ? (*a).curveKind : CURVE_EASE;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return CURVE_EASE;
+
+    return (*d).curveKind;
 }
 
 ;;GETTER
-static CurveDir anCurveDir(const Anim *a)
+static CurveDir anCurveDir(Anim a)
 {
-    return a ? (*a).curveDir : CURVE_OUT;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return CURVE_OUT;
+
+    return (*d).curveDir;
 }
 
 ;;GETTER
-static bool anUseSpring(const Anim *a)
+static bool anUseSpring(Anim a)
 {
-    return a ? (*a).useSpring : false;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return false;
+
+    return (*d).useSpring;
 }
 
 ;;SETTER
-static fn anSetCurveFields(Anim *a, CurveKind k, CurveDir d, bool spring)
+static fn anSetCurveFields(Anim a, CurveKind k, CurveDir dir, bool spring)
 {
-    if (!a)
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*a).curveKind = k;
-    (*a).curveDir = d;
-    (*a).useSpring = spring;
+    (*d).curveKind = k;
+    (*d).curveDir = dir;
+    (*d).useSpring = spring;
 }
 
 ;;GETTER
-static f32 anFromVal(const Anim *a)
+static f32 anFromVal(Anim a)
 {
-    return a ? (*a).fromVal : 0.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).fromVal;
 }
 
 ;;GETTER
-static f32 anToVal(const Anim *a)
+static f32 anToVal(Anim a)
 {
-    return a ? (*a).toVal : 1.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 1.0f;
+
+    return (*d).toVal;
 }
 
 ;;SETTER
-static fn anSetScalarRange(Anim *a, f32 from, f32 to)
+static fn anSetScalarRange(Anim a, f32 from, f32 to)
 {
-    if (!a)
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*a).fromVal = from;
-    (*a).toVal = to;
+    (*d).fromVal = from;
+    (*d).toVal = to;
 }
 
 ;;GETTER
-static u32 anFromRGBA(const Anim *a)
+static u32 anFromRGBA(Anim a)
 {
-    return a ? (*a).fromRGBA : 0u;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).fromRGBA;
 }
 
 ;;GETTER
-static u32 anToRGBA(const Anim *a)
+static u32 anToRGBA(Anim a)
 {
-    return a ? (*a).toRGBA : 0u;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).toRGBA;
 }
 
 ;;SETTER
-static fn anSetColorRangeFields(Anim *a, u32 fromC, u32 toC)
+static fn anSetColorRangeFields(Anim a, u32 fromC, u32 toC)
 {
-    if (!a)
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*a).fromRGBA = fromC;
-    (*a).toRGBA = toC;
+    (*d).fromRGBA = fromC;
+    (*d).toRGBA = toC;
 }
 
 ;;GETTER
-static vec3f anFromVec(const Anim *a)
+static vec3f anFromVec(Anim a)
 {
-    return a ? (*a).fromVec : vec3f(0.0f, 0.0f, 0.0f);
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return vec3f(0.0f, 0.0f, 0.0f);
+
+    return (*d).fromVec;
 }
 
 ;;GETTER
-static vec3f anToVec(const Anim *a)
+static vec3f anToVec(Anim a)
 {
-    return a ? (*a).toVec : vec3f(0.0f, 0.0f, 0.0f);
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return vec3f(0.0f, 0.0f, 0.0f);
+
+    return (*d).toVec;
 }
 
 ;;SETTER
-static fn anSetVecRangeFields(Anim *a, vec3f fromV, vec3f toV)
+static fn anSetVecRangeFields(Anim a, vec3f fromV, vec3f toV)
 {
-    if (!a)
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*a).fromVec = fromV;
-    (*a).toVec = toV;
+    (*d).fromVec = fromV;
+    (*d).toVec = toV;
 }
 
 ;;GETTER
-static f32 anDuration(const Anim *a)
+static f32 anDuration(Anim a)
 {
-    return a ? (*a).duration : 0.5f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0.5f;
+
+    return (*d).duration;
 }
 
 ;;SETTER
-static fn anSetDurationField(Anim *a, f32 dur)
+static fn anSetDurationField(Anim a, f32 dur)
 {
-    if (a)
-        (*a).duration = dur;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).duration = dur;
 }
 
 ;;GETTER
-static f32 anDelay(const Anim *a)
+static f32 anDelay(Anim a)
 {
-    return a ? (*a).delay : 0.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).delay;
 }
 
 ;;SETTER
-static fn anSetDelayField(Anim *a, f32 delay)
+static fn anSetDelayField(Anim a, f32 delay)
 {
-    if (a)
-        (*a).delay = delay;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).delay = delay;
 }
 
 ;;GETTER
-static f32 anElapsed(const Anim *a)
+static f32 anElapsed(Anim a)
 {
-    return a ? (*a).elapsed : 0.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).elapsed;
 }
 
 ;;SETTER
-static fn anSetElapsed(Anim *a, f32 elapsed)
+static fn anSetElapsed(Anim a, f32 elapsed)
 {
-    if (a)
-        (*a).elapsed = elapsed;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).elapsed = elapsed;
 }
 
 ;;GETTER
-static f32 anSpringK(const Anim *a)
+static f32 anSpringK(Anim a)
 {
-    return a ? (*a).springStiffness : 180.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 180.0f;
+
+    return (*d).springStiffness;
 }
 
 ;;GETTER
-static f32 anSpringC(const Anim *a)
+static f32 anSpringC(Anim a)
 {
-    return a ? (*a).springDamping : 14.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 14.0f;
+
+    return (*d).springDamping;
 }
 
 ;;GETTER
-static f32 anSpringPos(const Anim *a)
+static f32 anSpringPos(Anim a)
 {
-    return a ? (*a).springPos : 0.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).springPos;
 }
 
 ;;GETTER
-static f32 anSpringVel(const Anim *a)
+static f32 anSpringVel(Anim a)
 {
-    return a ? (*a).springVel : 0.0f;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return 0.0f;
+
+    return (*d).springVel;
 }
 
 ;;SETTER
-static fn anSetSpringParams(Anim *a, f32 k, f32 c)
+static fn anSetSpringParams(Anim a, f32 k, f32 c)
 {
-    if (!a)
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*a).springStiffness = k;
-    (*a).springDamping = c;
+    (*d).springStiffness = k;
+    (*d).springDamping = c;
 }
 
 ;;SETTER
-static fn anSetSpringState(Anim *a, f32 pos, f32 vel)
+static fn anSetSpringState(Anim a, f32 pos, f32 vel)
 {
-    if (!a)
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*a).springPos = pos;
-    (*a).springVel = vel;
+    (*d).springPos = pos;
+    (*d).springVel = vel;
 }
 
 ;;GETTER
-static bool anLoopEnabled(const Anim *a)
+static bool anLoopEnabled(Anim a)
 {
-    return a ? (*a).loopEnabled : false;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return false;
+
+    return (*d).loopEnabled;
 }
 
 ;;SETTER
-static fn anSetLoopEnabled(Anim *a, bool loop)
+static fn anSetLoopEnabled(Anim a, bool loop)
 {
-    if (a)
-        (*a).loopEnabled = loop;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).loopEnabled = loop;
 }
 
 ;;GETTER
-static bool anPingPong(const Anim *a)
+static bool anPingPong(Anim a)
 {
-    return a ? (*a).pingPong : false;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return false;
+
+    return (*d).pingPong;
 }
 
 ;;SETTER
-static fn anSetPingPongFlag(Anim *a, bool pp)
+static fn anSetPingPongFlag(Anim a, bool pp)
 {
-    if (a)
-        (*a).pingPong = pp;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).pingPong = pp;
 }
 
 ;;GETTER
-static bool anReversed(const Anim *a)
+static bool anReversed(Anim a)
 {
-    return a ? (*a).reversed : false;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return false;
+
+    return (*d).reversed;
 }
 
 ;;SETTER
-static fn anSetReversed(Anim *a, bool rev)
+static fn anSetReversed(Anim a, bool rev)
 {
-    if (a)
-        (*a).reversed = rev;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).reversed = rev;
 }
 
 ;;GETTER
-static AnimState anState(const Anim *a)
+static AnimState anState(Anim a)
 {
-    return a ? (*a).state : ANIM_STATE_IDLE;
+    AnimData *d = a.pointer;
+    if (!d || d == FREED)
+        return ANIM_STATE_IDLE;
+
+    return (*d).state;
 }
 
 ;;SETTER
-static fn anSetState(Anim *a, AnimState st)
+static fn anSetState(Anim a, AnimState st)
 {
-    if (a)
-        (*a).state = st;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).state = st;
 }
 
 ;;GETTER
-static AnimSnapshot anSnap(const Anim *a)
+static AnimSnapshot anSnap(Anim a)
 {
+    AnimData *d = a.pointer;
     AnimSnapshot empty;
     memset(&empty, 0, sizeof(AnimSnapshot));
-    return a ? (*a).snap : empty;
+    if (!d || d == FREED)
+        return empty;
+
+    return (*d).snap;
 }
 
 ;;SETTER
-static fn anSetSnap(Anim *a, AnimSnapshot snap)
+static fn anSetSnap(Anim a, AnimSnapshot snap)
 {
-    if (a)
-        (*a).snap = snap;
+    AnimData *d = a.pointer;
+    if (d && d != FREED)
+        (*d).snap = snap;
 }
 
 ;;GETTER
@@ -381,7 +487,7 @@ static fn snapSetAll(AnimSnapshot *s, f32 elapsed, f32 progress, f32 value,
     (*s).state = state;
 }
 
-static fn publishLocked(Anim *a, f32 progress, f32 eased, f32 velNorm)
+static fn publishLocked(Anim a, f32 progress, f32 eased, f32 velNorm)
 {
     f32 from = anFromVal(a);
     f32 to = anToVal(a);
@@ -399,27 +505,35 @@ static fn publishLocked(Anim *a, f32 progress, f32 eased, f32 velNorm)
 
 static bool animLoopStep([[maybe_unused]] u64 tick, f32 dtSeconds, any ud)
 {
-    Anim *a = (Anim*) ud;
+    AnimData *ad = (AnimData*) ud;
+    if (!ad || ad == FREED)
+        return false;
+    Anim a = Anim_zero();
+    a.id = TYPE_BYTE_ARRAY;
+    a.pointer = ad;
     return Anim_step(a, dtSeconds);
 }
 
-static fn wakeIfAttached(Anim *a)
+static fn wakeIfAttached(Anim a)
 {
-    SimLoop *loop = anLoop(a);
-    if (loop)
+    SimLoop loop = anLoop(a);
+    if (loop.pointer && loop.pointer != FREED)
         SimLoop_wake(loop);
 }
 
 ;;CONSTRUCTOR
-Anim *Anim_5(f32 from, f32 to, f32 durationSec, CurveKind kind, CurveDir dir)
+Anim Anim_5(f32 from, f32 to, f32 durationSec, CurveKind kind, CurveDir dir)
 {
-    Anim *a = (Anim*) MemoryArena_alloc(Ramon_arena(), 0, sizeof(Anim));
-    if (!a)
-        return nullptr;
+    AnimData *d = (AnimData*) MemoryArena_alloc(Ramon_arena(), TYPE_BYTE_ARRAY, sizeof(AnimData));
+    if (!d)
+        return Anim_zero();
 
-    memset(a, 0, sizeof(Anim));
+    memset(d, 0, sizeof(AnimData));
+    Anim a = Anim_zero();
+    a.id = TYPE_BYTE_ARRAY;
+    a.pointer = d;
     pthread_mutex_init(anLock(a), nullptr);
-    anSetLoopBinding(a, nullptr, -1);
+    anSetLoopBinding(a, SimLoop_zero(), -1);
     anSetValKind(a, ANIM_VAL_SCALAR);
     anSetCurveFields(a, kind, dir, false);
     anSetScalarRange(a, from, to);
@@ -436,17 +550,17 @@ Anim *Anim_5(f32 from, f32 to, f32 durationSec, CurveKind kind, CurveDir dir)
 }
 
 ;;CONSTRUCTOR
-Anim *Anim_0()
+Anim Anim_0()
 {
     return Anim_5(0.0f, 1.0f, 0.5f, CURVE_EASE, CURVE_OUT);
 }
 
-Anim *Anim_color(u32 fromRGBA, u32 toRGBA, f32 durationSec,
+Anim Anim_color(u32 fromRGBA, u32 toRGBA, f32 durationSec,
                  CurveKind kind, CurveDir dir)
 {
-    Anim *a = Anim_5(0.0f, 1.0f, durationSec, kind, dir);
-    if (!a)
-        return nullptr;
+    Anim a = Anim_5(0.0f, 1.0f, durationSec, kind, dir);
+    if (!a.pointer)
+        return Anim_zero();
 
     pthread_mutex_lock(anLock(a));
     anSetValKind(a, ANIM_VAL_COLOR);
@@ -456,12 +570,12 @@ Anim *Anim_color(u32 fromRGBA, u32 toRGBA, f32 durationSec,
     return a;
 }
 
-Anim *Anim_vec2(vec2f from, vec2f to, f32 durationSec,
+Anim Anim_vec2(vec2f from, vec2f to, f32 durationSec,
                 CurveKind kind, CurveDir dir)
 {
-    Anim *a = Anim_5(0.0f, 1.0f, durationSec, kind, dir);
-    if (!a)
-        return nullptr;
+    Anim a = Anim_5(0.0f, 1.0f, durationSec, kind, dir);
+    if (!a.pointer)
+        return Anim_zero();
 
     pthread_mutex_lock(anLock(a));
     anSetValKind(a, ANIM_VAL_VEC2);
@@ -473,12 +587,12 @@ Anim *Anim_vec2(vec2f from, vec2f to, f32 durationSec,
     return a;
 }
 
-Anim *Anim_vec3(vec3f from, vec3f to, f32 durationSec,
+Anim Anim_vec3(vec3f from, vec3f to, f32 durationSec,
                 CurveKind kind, CurveDir dir)
 {
-    Anim *a = Anim_5(0.0f, 1.0f, durationSec, kind, dir);
-    if (!a)
-        return nullptr;
+    Anim a = Anim_5(0.0f, 1.0f, durationSec, kind, dir);
+    if (!a.pointer)
+        return Anim_zero();
 
     pthread_mutex_lock(anLock(a));
     anSetValKind(a, ANIM_VAL_VEC3);
@@ -494,18 +608,22 @@ fn Anim_destroy(Anim *anim)
     if (!anim)
         return;
 
-    Anim_detach(anim);
-    pthread_mutex_destroy(anLock(anim));
-    MemoryArena_free(Ramon_arena(), anim);
+    Anim h = *anim;
+    if (!h.pointer || h.pointer == FREED)
+        return;
+
+    Anim_detach(*anim);
+    pthread_mutex_destroy(anLock(*anim));
+    (discard) Object_free(*anim);
 }
 
-bool Anim_attach(Anim *anim, SimLoop *loop)
+bool Anim_attach(Anim anim, SimLoop loop)
 {
-    if (!anim || !loop)
+    if (!anim.pointer || anim.pointer == FREED || !loop.pointer || loop.pointer == FREED)
         return false;
 
     Anim_detach(anim);
-    i32 slot = SimLoop_register(loop, animLoopStep, anim);
+    i32 slot = SimLoop_register(loop, animLoopStep, anim.pointer);
     if (slot < 0)
         return false;
 
@@ -515,24 +633,24 @@ bool Anim_attach(Anim *anim, SimLoop *loop)
     return true;
 }
 
-fn Anim_detach(Anim *anim)
+fn Anim_detach(Anim anim)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
-    SimLoop *loop = anLoop(anim);
+    SimLoop loop = anLoop(anim);
     i32 slot = anLoopSlot(anim);
-    anSetLoopBinding(anim, nullptr, -1);
+    anSetLoopBinding(anim, SimLoop_zero(), -1);
     pthread_mutex_unlock(anLock(anim));
 
-    if (loop && slot >= 0)
+    if (loop.pointer && loop.pointer != FREED && slot >= 0)
         SimLoop_unregister(loop, slot);
 }
 
-fn Anim_setRange(Anim *anim, f32 from, f32 to)
+fn Anim_setRange(Anim anim, f32 from, f32 to)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -540,9 +658,9 @@ fn Anim_setRange(Anim *anim, f32 from, f32 to)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setColorRange(Anim *anim, u32 fromRGBA, u32 toRGBA)
+fn Anim_setColorRange(Anim anim, u32 fromRGBA, u32 toRGBA)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -550,9 +668,9 @@ fn Anim_setColorRange(Anim *anim, u32 fromRGBA, u32 toRGBA)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setVec2Range(Anim *anim, vec2f from, vec2f to)
+fn Anim_setVec2Range(Anim anim, vec2f from, vec2f to)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -562,9 +680,9 @@ fn Anim_setVec2Range(Anim *anim, vec2f from, vec2f to)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setVec3Range(Anim *anim, vec3f from, vec3f to)
+fn Anim_setVec3Range(Anim anim, vec3f from, vec3f to)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -572,9 +690,9 @@ fn Anim_setVec3Range(Anim *anim, vec3f from, vec3f to)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setDuration(Anim *anim, f32 durationSec)
+fn Anim_setDuration(Anim anim, f32 durationSec)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -582,9 +700,9 @@ fn Anim_setDuration(Anim *anim, f32 durationSec)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setDelay(Anim *anim, f32 delaySec)
+fn Anim_setDelay(Anim anim, f32 delaySec)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -592,9 +710,9 @@ fn Anim_setDelay(Anim *anim, f32 delaySec)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setCurve(Anim *anim, CurveKind kind, CurveDir dir)
+fn Anim_setCurve(Anim anim, CurveKind kind, CurveDir dir)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -602,9 +720,9 @@ fn Anim_setCurve(Anim *anim, CurveKind kind, CurveDir dir)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setSpring(Anim *anim, f32 stiffness, f32 damping)
+fn Anim_setSpring(Anim anim, f32 stiffness, f32 damping)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -614,9 +732,9 @@ fn Anim_setSpring(Anim *anim, f32 stiffness, f32 damping)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setLoop(Anim *anim, bool loop)
+fn Anim_setLoop(Anim anim, bool loop)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -624,9 +742,9 @@ fn Anim_setLoop(Anim *anim, bool loop)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_setPingPong(Anim *anim, bool pingPong)
+fn Anim_setPingPong(Anim anim, bool pingPong)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -634,9 +752,9 @@ fn Anim_setPingPong(Anim *anim, bool pingPong)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_start(Anim *anim)
+fn Anim_start(Anim anim)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -649,14 +767,14 @@ fn Anim_start(Anim *anim)
     wakeIfAttached(anim);
 }
 
-fn Anim_restart(Anim *anim)
+fn Anim_restart(Anim anim)
 {
     Anim_start(anim);
 }
 
-fn Anim_pause(Anim *anim)
+fn Anim_pause(Anim anim)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -670,9 +788,9 @@ fn Anim_pause(Anim *anim)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_resume(Anim *anim)
+fn Anim_resume(Anim anim)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -682,9 +800,9 @@ fn Anim_resume(Anim *anim)
     wakeIfAttached(anim);
 }
 
-fn Anim_stop(Anim *anim)
+fn Anim_stop(Anim anim)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -695,9 +813,9 @@ fn Anim_stop(Anim *anim)
     pthread_mutex_unlock(anLock(anim));
 }
 
-fn Anim_reverse(Anim *anim)
+fn Anim_reverse(Anim anim)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -720,9 +838,9 @@ fn Anim_reverse(Anim *anim)
     wakeIfAttached(anim);
 }
 
-fn Anim_seek(Anim *anim, f32 timeSec)
+fn Anim_seek(Anim anim, f32 timeSec)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -751,9 +869,9 @@ fn Anim_seek(Anim *anim, f32 timeSec)
     pthread_mutex_unlock(anLock(anim));
 }
 
-bool Anim_step(Anim *anim, f32 dtSeconds)
+bool Anim_step(Anim anim, f32 dtSeconds)
 {
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return false;
 
     pthread_mutex_lock(anLock(anim));
@@ -849,23 +967,22 @@ bool Anim_step(Anim *anim, f32 dtSeconds)
     return !done;
 }
 
-AnimSnapshot Anim_readSnapshot(const Anim *anim)
+AnimSnapshot Anim_readSnapshot(Anim anim)
 {
     AnimSnapshot out;
     memset(&out, 0, sizeof(AnimSnapshot));
-    if (!anim)
+    if (!anim.pointer || anim.pointer == FREED)
         return out;
 
-    Anim *mut = (Anim*) anim;
-    pthread_mutex_lock(anLock(mut));
+    pthread_mutex_lock(anLock(anim));
     out = anSnap(anim);
-    pthread_mutex_unlock(anLock(mut));
+    pthread_mutex_unlock(anLock(anim));
     return out;
 }
 
-fn Anim_restoreSnapshot(Anim *anim, const AnimSnapshot *snap)
+fn Anim_restoreSnapshot(Anim anim, const AnimSnapshot *snap)
 {
-    if (!anim || !snap)
+    if (!anim.pointer || anim.pointer == FREED || !snap)
         return;
 
     pthread_mutex_lock(anLock(anim));
@@ -875,65 +992,65 @@ fn Anim_restoreSnapshot(Anim *anim, const AnimSnapshot *snap)
     pthread_mutex_unlock(anLock(anim));
 }
 
-AnimState Anim_state(const Anim *anim)
+AnimState Anim_state(Anim anim)
 {
     AnimSnapshot s = Anim_readSnapshot(anim);
     return snapState(&s);
 }
 
-bool Anim_isRunning(const Anim *anim)
+bool Anim_isRunning(Anim anim)
 {
     return Anim_state(anim) == ANIM_STATE_RUNNING;
 }
 
-f32 Anim_progress(const Anim *anim)
+f32 Anim_progress(Anim anim)
 {
     AnimSnapshot s = Anim_readSnapshot(anim);
     return snapProgress(&s);
 }
 
-f32 Anim_value(const Anim *anim)
+f32 Anim_value(Anim anim)
 {
     AnimSnapshot s = Anim_readSnapshot(anim);
     return snapValue(&s);
 }
 
-f32 Anim_velocity(const Anim *anim)
+f32 Anim_velocity(Anim anim)
 {
     AnimSnapshot s = Anim_readSnapshot(anim);
     return snapVelocity(&s);
 }
 
-u32 Anim_colorValue(const Anim *anim)
+u32 Anim_colorValue(Anim anim)
 {
     AnimSnapshot s = Anim_readSnapshot(anim);
     return snapColor(&s);
 }
 
-vec2f Anim_vec2Value(const Anim *anim)
+vec2f Anim_vec2Value(Anim anim)
 {
     AnimSnapshot s = Anim_readSnapshot(anim);
     vec3f v = snapVec(&s);
     return vec2f(vec3f_x(v), vec3f_y(v));
 }
 
-vec3f Anim_vec3Value(const Anim *anim)
+vec3f Anim_vec3Value(Anim anim)
 {
     AnimSnapshot s = Anim_readSnapshot(anim);
     return snapVec(&s);
 }
 
-CurveKind Anim_curveKind(const Anim *anim)
+CurveKind Anim_curveKind(Anim anim)
 {
     return anCurveKind(anim);
 }
 
-CurveDir Anim_curveDir(const Anim *anim)
+CurveDir Anim_curveDir(Anim anim)
 {
     return anCurveDir(anim);
 }
 
-f32 Anim_duration(const Anim *anim)
+f32 Anim_duration(Anim anim)
 {
     return anDuration(anim);
 }

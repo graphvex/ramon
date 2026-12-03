@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "move/scroll_physics_internal.h"
 #include "nio/ramon_memory.h"
 
@@ -8,8 +9,7 @@
 ;;DEFINITION
 /**
  * ============================================================================
- * DEFINITION: ScrollPhysics
- * ============================================================================
+ * DEFINITION: ScrollPhysics ============================================================================
  * 2D scroll motion, momentum glide, rubber-band overscroll, and critically-
  * damped spring-back physics controller owned by graphvex/ramon. Replaces
  * ad-hoc scroll physics in UI tiers so every scrollable surface shares the
@@ -35,11 +35,8 @@
  * private  const f32 SP_DEFAULT_BACK_GAIN      active backward pull multiplier (2.0)
  *
  * --CONSTRUCTORS-------------------------
- * public   ScrollPhysics_0()                   creates default ScrollPhysics
- *
- * --FUNCTIONS----------------------------
- * public   ScrollPhysics_destroy(...)          detaches and frees ScrollPhysics
- * public   ScrollPhysics_attach/detach(...)    optional SimLoop background stepping
+ * public   ScrollPhysics_0()                   creates default ScrollPhysics * --FUNCTIONS----------------------------
+ * public   ScrollPhysics_destroy(...)          detaches and frees ScrollPhysics public   ScrollPhysics_attach/detach(...)    optional SimLoop background stepping
  * public   ScrollPhysics_applyStep(...)        applies wheel/pan step delta
  * public   ScrollPhysics_step(...)             fixed-substep momentum & spring integration
  * public   ScrollPhysics_stop(...)             clears velocity and overshoot
@@ -70,290 +67,321 @@ static const f32 SP_DEFAULT_BACK_GAIN = 2.0f;
 static const f32 SP_MAX_SUBSTEP_SEC = 0.008f;
 
 ;;GETTER
-static SpinLock *spLockPtr(ScrollPhysics *sp)
+static SpinLock *spLockPtr(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return nullptr;
 
-    return &(*sp).lock;
+    return &(*d).lock;
 }
 
 ;;GETTER
-static SimLoop *spLoopField(const ScrollPhysics *sp)
+static SimLoop spLoopField(ScrollPhysics sp)
 {
-    if (!sp)
-        return nullptr;
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
+        return SimLoop_zero();
 
-    return (*sp).loop;
+    return (*d).loop;
 }
 
 ;;GETTER
-static i32 spLoopSlotField(const ScrollPhysics *sp)
+static i32 spLoopSlotField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return -1;
 
-    return (*sp).loopSlot;
+    return (*d).loopSlot;
 }
 
 ;;SETTER
-static fn spSetLoopBinding(ScrollPhysics *sp, SimLoop *loop, i32 slot)
+static fn spSetLoopBinding(ScrollPhysics sp, SimLoop loop, i32 slot)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).loop = loop;
-    (*sp).loopSlot = slot;
+    (*d).loop = loop;
+    (*d).loopSlot = slot;
 }
 
 ;;GETTER
-static ScrollPhysicsMode spModeField(const ScrollPhysics *sp)
+static ScrollPhysicsMode spModeField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return SCROLL_PHYSICS_DEADSTOP;
 
-    return (*sp).mode;
+    return (*d).mode;
 }
 
 ;;SETTER
-static fn spSetModeField(ScrollPhysics *sp, ScrollPhysicsMode mode)
+static fn spSetModeField(ScrollPhysics sp, ScrollPhysicsMode mode)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).mode = mode;
+    (*d).mode = mode;
 }
 
 ;;GETTER
-static f32 spMaxXField(const ScrollPhysics *sp)
+static f32 spMaxXField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).maxX;
+    return (*d).maxX;
 }
 
 ;;GETTER
-static f32 spMaxYField(const ScrollPhysics *sp)
+static f32 spMaxYField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).maxY;
+    return (*d).maxY;
 }
 
 ;;SETTER
-static fn spSetBoundsFields(ScrollPhysics *sp, f32 maxX, f32 maxY)
+static fn spSetBoundsFields(ScrollPhysics sp, f32 maxX, f32 maxY)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).maxX = (isfinite(maxX) && maxX > 0.0f) ? maxX : 0.0f;
-    (*sp).maxY = (isfinite(maxY) && maxY > 0.0f) ? maxY : 0.0f;
+    (*d).maxX = (isfinite(maxX) && maxX > 0.0f) ? maxX : 0.0f;
+    (*d).maxY = (isfinite(maxY) && maxY > 0.0f) ? maxY : 0.0f;
 }
 
 ;;GETTER
-static f32 spOffsetXField(const ScrollPhysics *sp)
+static f32 spOffsetXField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).offsetX;
+    return (*d).offsetX;
 }
 
 ;;GETTER
-static f32 spOffsetYField(const ScrollPhysics *sp)
+static f32 spOffsetYField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).offsetY;
+    return (*d).offsetY;
 }
 
 ;;SETTER
-static fn spSetOffsetFields(ScrollPhysics *sp, f32 x, f32 y)
+static fn spSetOffsetFields(ScrollPhysics sp, f32 x, f32 y)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).offsetX = x;
-    (*sp).offsetY = y;
+    (*d).offsetX = x;
+    (*d).offsetY = y;
 }
 
 ;;GETTER
-static f32 spVelXField(const ScrollPhysics *sp)
+static f32 spVelXField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).velX;
+    return (*d).velX;
 }
 
 ;;GETTER
-static f32 spVelYField(const ScrollPhysics *sp)
+static f32 spVelYField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).velY;
+    return (*d).velY;
 }
 
 ;;SETTER
-static fn spSetVelFields(ScrollPhysics *sp, f32 vx, f32 vy)
+static fn spSetVelFields(ScrollPhysics sp, f32 vx, f32 vy)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).velX = vx;
-    (*sp).velY = vy;
+    (*d).velX = vx;
+    (*d).velY = vy;
 }
 
 ;;GETTER
-static f32 spOverXField(const ScrollPhysics *sp)
+static f32 spOverXField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).overX;
+    return (*d).overX;
 }
 
 ;;GETTER
-static f32 spOverYField(const ScrollPhysics *sp)
+static f32 spOverYField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).overY;
+    return (*d).overY;
 }
 
 ;;GETTER
-static f32 spOverVelXField(const ScrollPhysics *sp)
+static f32 spOverVelXField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).overVelX;
+    return (*d).overVelX;
 }
 
 ;;GETTER
-static f32 spOverVelYField(const ScrollPhysics *sp)
+static f32 spOverVelYField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*sp).overVelY;
+    return (*d).overVelY;
 }
 
 ;;SETTER
-static fn spSetOverFields(ScrollPhysics *sp, f32 ox, f32 oy, f32 ovx, f32 ovy)
+static fn spSetOverFields(ScrollPhysics sp, f32 ox, f32 oy, f32 ovx, f32 ovy)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).overX = ox;
-    (*sp).overY = oy;
-    (*sp).overVelX = ovx;
-    (*sp).overVelY = ovy;
+    (*d).overX = ox;
+    (*d).overY = oy;
+    (*d).overVelX = ovx;
+    (*d).overVelY = ovy;
 }
 
 ;;GETTER
-static f32 spFrictionField(const ScrollPhysics *sp)
+static f32 spFrictionField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return SP_DEADSTOP_FRICTION;
 
-    return (*sp).friction;
+    return (*d).friction;
 }
 
 ;;SETTER
-static fn spSetFrictionField(ScrollPhysics *sp, f32 friction)
+static fn spSetFrictionField(ScrollPhysics sp, f32 friction)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).friction = (isfinite(friction) && friction >= 0.0f) ? friction : 0.0f;
+    (*d).friction = (isfinite(friction) && friction >= 0.0f) ? friction : 0.0f;
 }
 
 ;;GETTER
-static f32 spAccelField(const ScrollPhysics *sp)
+static f32 spAccelField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return 1.0f;
 
-    return (*sp).acceleration;
+    return (*d).acceleration;
 }
 
 ;;SETTER
-static fn spSetAccelField(ScrollPhysics *sp, f32 accel)
+static fn spSetAccelField(ScrollPhysics sp, f32 accel)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).acceleration = (isfinite(accel) && accel > 0.0f) ? accel : 0.0f;
+    (*d).acceleration = (isfinite(accel) && accel > 0.0f) ? accel : 0.0f;
 }
 
 ;;GETTER
-static f32 spStiffnessField(const ScrollPhysics *sp)
+static f32 spStiffnessField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return SP_DEFAULT_STIFFNESS;
 
-    return (*sp).stiffness;
+    return (*d).stiffness;
 }
 
 ;;GETTER
-static f32 spDampingField(const ScrollPhysics *sp)
+static f32 spDampingField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return SP_DEFAULT_DAMPING;
 
-    return (*sp).damping;
+    return (*d).damping;
 }
 
 ;;SETTER
-static fn spSetSpringFields(ScrollPhysics *sp, f32 stiffness, f32 damping)
+static fn spSetSpringFields(ScrollPhysics sp, f32 stiffness, f32 damping)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).stiffness = (isfinite(stiffness) && stiffness > 1.0f) ? stiffness : SP_DEFAULT_STIFFNESS;
-    (*sp).damping = (isfinite(damping) && damping > 0.5f) ? damping : SP_DEFAULT_DAMPING;
+    (*d).stiffness = (isfinite(stiffness) && stiffness > 1.0f) ? stiffness : SP_DEFAULT_STIFFNESS;
+    (*d).damping = (isfinite(damping) && damping > 0.5f) ? damping : SP_DEFAULT_DAMPING;
 }
 
 ;;GETTER
-static f32 spMaxOvershootField(const ScrollPhysics *sp)
+static f32 spMaxOvershootField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return SP_DEFAULT_MAX_OVERSHOOT;
 
-    return (*sp).maxOvershoot;
+    return (*d).maxOvershoot;
 }
 
 ;;SETTER
-static fn spSetMaxOvershootField(ScrollPhysics *sp, f32 maxOver)
+static fn spSetMaxOvershootField(ScrollPhysics sp, f32 maxOver)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).maxOvershoot = (isfinite(maxOver) && maxOver >= 0.0f) ? maxOver : SP_DEFAULT_MAX_OVERSHOOT;
+    (*d).maxOvershoot = (isfinite(maxOver) && maxOver >= 0.0f) ? maxOver : SP_DEFAULT_MAX_OVERSHOOT;
 }
 
 ;;GETTER
-static f32 spBackGainField(const ScrollPhysics *sp)
+static f32 spBackGainField(ScrollPhysics sp)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return SP_DEFAULT_BACK_GAIN;
 
-    return (*sp).backwardReturnGain;
+    return (*d).backwardReturnGain;
 }
 
 ;;SETTER
-static fn spSetBackGainField(ScrollPhysics *sp, f32 gain)
+static fn spSetBackGainField(ScrollPhysics sp, f32 gain)
 {
-    if (!sp)
+    ScrollPhysicsData *d = sp.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*sp).backwardReturnGain = (isfinite(gain) && gain >= 1.0f) ? gain : SP_DEFAULT_BACK_GAIN;
+    (*d).backwardReturnGain = (isfinite(gain) && gain >= 1.0f) ? gain : SP_DEFAULT_BACK_GAIN;
 }
 
 static f32 clampAxis(f32 val, f32 limit)
@@ -367,7 +395,7 @@ static f32 clampAxis(f32 val, f32 limit)
     return val;
 }
 
-static bool spIsActiveLocked(const ScrollPhysics *sp)
+static bool spIsActiveLocked(ScrollPhysics sp)
 {
     return fabsf(spVelXField(sp)) >= 0.05f ||
            fabsf(spVelYField(sp)) >= 0.05f ||
@@ -380,18 +408,27 @@ static bool spIsActiveLocked(const ScrollPhysics *sp)
 static bool spSimLoopCallback(u64 tick, f32 dtSeconds, any userdata)
 {
     (discard) tick;
-    return ScrollPhysics_step((ScrollPhysics*) userdata, dtSeconds);
+    ScrollPhysicsData *sd = (ScrollPhysicsData*) userdata;
+    if (!sd || sd == FREED)
+        return false;
+    ScrollPhysics sp = ScrollPhysics_zero();
+    sp.id = TYPE_BYTE_ARRAY;
+    sp.pointer = sd;
+    return ScrollPhysics_step(sp, dtSeconds);
 }
 
 ;;CONSTRUCTOR
-ScrollPhysics *ScrollPhysics_0()
+ScrollPhysics ScrollPhysics_0()
 {
-    ScrollPhysics *sp = (ScrollPhysics*) MemoryArena_alloc(Ramon_arena(), 0, sizeof(ScrollPhysics));
-    if (!sp)
-        return nullptr;
+    ScrollPhysicsData *d = (ScrollPhysicsData*) MemoryArena_alloc(Ramon_arena(), TYPE_BYTE_ARRAY, sizeof(ScrollPhysicsData));
+    if (!d)
+        return ScrollPhysics_zero();
 
-    memset(sp, 0, sizeof(ScrollPhysics));
-    spSetLoopBinding(sp, nullptr, -1);
+    memset(d, 0, sizeof(ScrollPhysicsData));
+    ScrollPhysics sp = ScrollPhysics_zero();
+    sp.id = TYPE_BYTE_ARRAY;
+    sp.pointer = d;
+    spSetLoopBinding(sp, SimLoop_zero(), -1);
     spSetModeField(sp, SCROLL_PHYSICS_DEADSTOP);
     spSetBoundsFields(sp, 0.0f, 0.0f);
     spSetOffsetFields(sp, 0.0f, 0.0f);
@@ -411,17 +448,21 @@ fn ScrollPhysics_destroy(ScrollPhysics *sp)
     if (!sp)
         return;
 
-    ScrollPhysics_detach(sp);
-    MemoryArena_free(Ramon_arena(), sp);
+    ScrollPhysics h = *sp;
+    if (!h.pointer || h.pointer == FREED)
+        return;
+
+    ScrollPhysics_detach(*sp);
+    (discard) Object_free(*sp);
 }
 
-bool ScrollPhysics_attach(ScrollPhysics *sp, SimLoop *loop)
+bool ScrollPhysics_attach(ScrollPhysics sp, SimLoop loop)
 {
-    if (!sp || !loop)
+    if (!sp.pointer || sp.pointer == FREED || !loop.pointer || loop.pointer == FREED)
         return false;
 
     ScrollPhysics_detach(sp);
-    i32 slot = SimLoop_register(loop, spSimLoopCallback, sp);
+    i32 slot = SimLoop_register(loop, spSimLoopCallback, sp.pointer);
     if (slot < 0)
         return false;
 
@@ -431,24 +472,24 @@ bool ScrollPhysics_attach(ScrollPhysics *sp, SimLoop *loop)
     return true;
 }
 
-fn ScrollPhysics_detach(ScrollPhysics *sp)
+fn ScrollPhysics_detach(ScrollPhysics sp)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
-    SimLoop *loop = spLoopField(sp);
+    SimLoop loop = spLoopField(sp);
     i32 slot = spLoopSlotField(sp);
-    spSetLoopBinding(sp, nullptr, -1);
+    spSetLoopBinding(sp, SimLoop_zero(), -1);
     SpinLock_unlock(spLockPtr(sp));
 
-    if (loop && slot >= 0)
+    if (loop.pointer && loop.pointer != FREED && slot >= 0)
         SimLoop_unregister(loop, slot);
 }
 
-fn ScrollPhysics_setMode(ScrollPhysics *sp, ScrollPhysicsMode mode)
+fn ScrollPhysics_setMode(ScrollPhysics sp, ScrollPhysicsMode mode)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -468,14 +509,14 @@ fn ScrollPhysics_setMode(ScrollPhysics *sp, ScrollPhysicsMode mode)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-ScrollPhysicsMode ScrollPhysics_mode(const ScrollPhysics *sp)
+ScrollPhysicsMode ScrollPhysics_mode(ScrollPhysics sp)
 {
     return spModeField(sp);
 }
 
-fn ScrollPhysics_setBounds(ScrollPhysics *sp, f32 maxX, f32 maxY)
+fn ScrollPhysics_setBounds(ScrollPhysics sp, f32 maxX, f32 maxY)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -486,9 +527,9 @@ fn ScrollPhysics_setBounds(ScrollPhysics *sp, f32 maxX, f32 maxY)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-fn ScrollPhysics_setFriction(ScrollPhysics *sp, f32 friction)
+fn ScrollPhysics_setFriction(ScrollPhysics sp, f32 friction)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -499,14 +540,14 @@ fn ScrollPhysics_setFriction(ScrollPhysics *sp, f32 friction)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-f32 ScrollPhysics_friction(const ScrollPhysics *sp)
+f32 ScrollPhysics_friction(ScrollPhysics sp)
 {
     return spFrictionField(sp);
 }
 
-fn ScrollPhysics_setAcceleration(ScrollPhysics *sp, f32 acceleration)
+fn ScrollPhysics_setAcceleration(ScrollPhysics sp, f32 acceleration)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -514,14 +555,14 @@ fn ScrollPhysics_setAcceleration(ScrollPhysics *sp, f32 acceleration)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-f32 ScrollPhysics_acceleration(const ScrollPhysics *sp)
+f32 ScrollPhysics_acceleration(ScrollPhysics sp)
 {
     return spAccelField(sp);
 }
 
-fn ScrollPhysics_setSpring(ScrollPhysics *sp, f32 stiffness, f32 damping)
+fn ScrollPhysics_setSpring(ScrollPhysics sp, f32 stiffness, f32 damping)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -529,9 +570,9 @@ fn ScrollPhysics_setSpring(ScrollPhysics *sp, f32 stiffness, f32 damping)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-fn ScrollPhysics_setMaxOvershoot(ScrollPhysics *sp, f32 maxOvershoot)
+fn ScrollPhysics_setMaxOvershoot(ScrollPhysics sp, f32 maxOvershoot)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -539,9 +580,9 @@ fn ScrollPhysics_setMaxOvershoot(ScrollPhysics *sp, f32 maxOvershoot)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-fn ScrollPhysics_setBackwardReturnGain(ScrollPhysics *sp, f32 gain)
+fn ScrollPhysics_setBackwardReturnGain(ScrollPhysics sp, f32 gain)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -549,9 +590,9 @@ fn ScrollPhysics_setBackwardReturnGain(ScrollPhysics *sp, f32 gain)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-fn ScrollPhysics_setOffset(ScrollPhysics *sp, f32 x, f32 y)
+fn ScrollPhysics_setOffset(ScrollPhysics sp, f32 x, f32 y)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -565,9 +606,9 @@ fn ScrollPhysics_setOffset(ScrollPhysics *sp, f32 x, f32 y)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-fn ScrollPhysics_stop(ScrollPhysics *sp)
+fn ScrollPhysics_stop(ScrollPhysics sp)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -576,9 +617,9 @@ fn ScrollPhysics_stop(ScrollPhysics *sp)
     SpinLock_unlock(spLockPtr(sp));
 }
 
-fn ScrollPhysics_clearVelocity(ScrollPhysics *sp)
+fn ScrollPhysics_clearVelocity(ScrollPhysics sp)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -649,10 +690,10 @@ static fn applyAxisStretchStep(f32 cur, f32 mx, f32 step, f32 maxOver, f32 backG
     *ioOverVel = overVel;
 }
 
-fn ScrollPhysics_applyStep(ScrollPhysics *sp, f32 stepX, f32 stepY,
+fn ScrollPhysics_applyStep(ScrollPhysics sp, f32 stepX, f32 stepY,
                            bool allowX, bool allowY)
 {
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return;
 
     SpinLock_lock(spLockPtr(sp));
@@ -745,9 +786,9 @@ static fn stepOverscrollSpring(f32 *ioOver, f32 *ioOverVel,
     *ioOverVel = vel;
 }
 
-bool ScrollPhysics_step(ScrollPhysics *sp, f32 dtSeconds)
+bool ScrollPhysics_step(ScrollPhysics sp, f32 dtSeconds)
 {
-    if (!sp || !isfinite(dtSeconds) || dtSeconds <= 0.0f)
+    if (!sp.pointer || sp.pointer == FREED || !isfinite(dtSeconds) || dtSeconds <= 0.0f)
         return false;
 
     SpinLock_lock(spLockPtr(sp));
@@ -850,14 +891,14 @@ bool ScrollPhysics_step(ScrollPhysics *sp, f32 dtSeconds)
     return active;
 }
 
-ScrollPhysicsSnapshot ScrollPhysics_snapshot(const ScrollPhysics *sp)
+ScrollPhysicsSnapshot ScrollPhysics_snapshot(ScrollPhysics sp)
 {
     ScrollPhysicsSnapshot out;
     memset(&out, 0, sizeof(ScrollPhysicsSnapshot));
-    if (!sp)
+    if (!sp.pointer || sp.pointer == FREED)
         return out;
 
-    ScrollPhysics *mutSp = (ScrollPhysics*) sp;
+    ScrollPhysics mutSp = (ScrollPhysics ) sp;
     SpinLock_lock(spLockPtr(mutSp));
     out.offsetX = spOffsetXField(sp);
     out.offsetY = spOffsetYField(sp);
@@ -870,37 +911,37 @@ ScrollPhysicsSnapshot ScrollPhysics_snapshot(const ScrollPhysics *sp)
     return out;
 }
 
-f32 ScrollPhysics_offsetX(const ScrollPhysics *sp)
+f32 ScrollPhysics_offsetX(ScrollPhysics sp)
 {
     return ScrollPhysics_snapshot(sp).offsetX;
 }
 
-f32 ScrollPhysics_offsetY(const ScrollPhysics *sp)
+f32 ScrollPhysics_offsetY(ScrollPhysics sp)
 {
     return ScrollPhysics_snapshot(sp).offsetY;
 }
 
-f32 ScrollPhysics_overshootX(const ScrollPhysics *sp)
+f32 ScrollPhysics_overshootX(ScrollPhysics sp)
 {
     return ScrollPhysics_snapshot(sp).overshootX;
 }
 
-f32 ScrollPhysics_overshootY(const ScrollPhysics *sp)
+f32 ScrollPhysics_overshootY(ScrollPhysics sp)
 {
     return ScrollPhysics_snapshot(sp).overshootY;
 }
 
-f32 ScrollPhysics_velocityX(const ScrollPhysics *sp)
+f32 ScrollPhysics_velocityX(ScrollPhysics sp)
 {
     return ScrollPhysics_snapshot(sp).velocityX;
 }
 
-f32 ScrollPhysics_velocityY(const ScrollPhysics *sp)
+f32 ScrollPhysics_velocityY(ScrollPhysics sp)
 {
     return ScrollPhysics_snapshot(sp).velocityY;
 }
 
-bool ScrollPhysics_isActive(const ScrollPhysics *sp)
+bool ScrollPhysics_isActive(ScrollPhysics sp)
 {
     return ScrollPhysics_snapshot(sp).active;
 }

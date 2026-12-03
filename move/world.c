@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "move/world_internal.h"
 #include "nio/ramon_memory.h"
 
@@ -9,8 +10,7 @@
  * ============================================================================
  * DEFINITION: World (graphvex/ramon/move/world.c)
  * ============================================================================
- * 2D/3D physics simulation World executing on ramon's background SimLoop
- * thread. Evaluates GravityFields, integrates dynamic/kinematic bodies,
+ * 2D/3D physics simulation World executing on ramon's background SimLoop thread. Evaluates GravityFields, integrates dynamic/kinematic bodies,
  * resolves pairwise Bound collisions and arena wall bounces, puts settled
  * bodies to sleep (0% CPU idle), and records tick snapshots in TimeCache.
  * ============================================================================
@@ -25,15 +25,10 @@
  * and TimeCache backtracking.
  *
  * --CONSTRUCTORS-------------------------
- * public   World_0(...)              creates an empty physics World
- *
- * --FUNCTIONS----------------------------
- * public   World_destroy(...)        detaches and frees World + TimeCache
- * public   World_attach(...)         registers World on background SimLoop
- * public   World_enableCache(...)    allocates TimeCache for tick rewind
+ * public   World_0(...)              creates an empty physics World * --FUNCTIONS----------------------------
+ * public   World_destroy(...)        detaches and frees World + TimeCache public   World_attach(...)         registers World on background SimLoop public   World_enableCache(...)    allocates TimeCache for tick rewind
  * public   World_backtrack(...)      restores all bodies to cached tick
- * public   World_addBody(...)        registers a Body in the World
- * public   World_addField(...)       adds a GravityField
+ * public   World_addBody(...)        registers a Body in the World public   World_addField(...)       adds a GravityField
  * public   World_setBounds2D(...)    enables 2D bounding walls
  * public   World_setBounds3D(...)    enables 3D bounding walls
  * public   World_step(...)           advances physics by dtSeconds
@@ -41,132 +36,187 @@
  */
 
 ;;GETTER
-static pthread_mutex_t *wdLock(World *w)
+static pthread_mutex_t *wdLock(World w)
 {
-    return w ? &(*w).lock : nullptr;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return nullptr;
+
+    return &(*d).lock;
 }
 
 ;;GETTER
-static SimLoop *wdLoop(const World *w)
+static SimLoop wdLoop(World w)
 {
-    return w ? (*w).loop : nullptr;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return SimLoop_zero();
+
+    return (*d).loop;
 }
 
 ;;GETTER
-static i32 wdLoopSlot(const World *w)
+static i32 wdLoopSlot(World w)
 {
-    return w ? (*w).loopSlot : -1;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return -1;
+
+    return (*d).loopSlot;
 }
 
 ;;SETTER
-static fn wdSetLoopBinding(World *w, SimLoop *loop, i32 slot)
+static fn wdSetLoopBinding(World w, SimLoop loop, i32 slot)
 {
-    if (!w)
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*w).loop = loop;
-    (*w).loopSlot = slot;
+    (*d).loop = loop;
+    (*d).loopSlot = slot;
 }
 
 ;;GETTER
-static TimeCache *wdCache(const World *w)
+static TimeCache wdCache(World w)
 {
-    return w ? (*w).cache : nullptr;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return TimeCache_zero();
+
+    return (*d).cache;
 }
 
 ;;SETTER
-static fn wdSetCache(World *w, TimeCache *cache)
+static fn wdSetCache(World w, TimeCache cache)
 {
-    if (w)
-        (*w).cache = cache;
+    WorldData *d = w.pointer;
+    if (d && d != FREED)
+        (*d).cache = cache;
 }
 
 ;;GETTER
-static u32 wdBodyCount(const World *w)
+static u32 wdBodyCount(World w)
 {
-    return w ? (*w).bodyCount : 0u;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).bodyCount;
 }
 
 ;;SETTER
-static fn wdSetBodyCount(World *w, u32 n)
+static fn wdSetBodyCount(World w, u32 n)
 {
-    if (w)
-        (*w).bodyCount = n;
+    WorldData *d = w.pointer;
+    if (d && d != FREED)
+        (*d).bodyCount = n;
 }
 
 ;;GETTER
-static Body *wdBodyAt(const World *w, u32 idx)
+static Body wdBodyAt(World w, u32 idx)
 {
-    return (w && idx < WORLD_MAX_BODIES) ? (*w).bodies[idx] : nullptr;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED || idx >= WORLD_MAX_BODIES)
+        return Body_zero();
+
+    return (*d).bodies[idx];
 }
 
 ;;SETTER
-static fn wdSetBodyAt(World *w, u32 idx, Body *b)
+static fn wdSetBodyAt(World w, u32 idx, Body b)
 {
-    if (w && idx < WORLD_MAX_BODIES)
-        (*w).bodies[idx] = b;
+    WorldData *d = w.pointer;
+    if (d && d != FREED && idx < WORLD_MAX_BODIES)
+        (*d).bodies[idx] = b;
 }
 
 ;;GETTER
-static u32 wdFieldCount(const World *w)
+static u32 wdFieldCount(World w)
 {
-    return w ? (*w).fieldCount : 0u;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).fieldCount;
 }
 
 ;;SETTER
-static fn wdSetFieldCount(World *w, u32 n)
+static fn wdSetFieldCount(World w, u32 n)
 {
-    if (w)
-        (*w).fieldCount = n;
+    WorldData *d = w.pointer;
+    if (d && d != FREED)
+        (*d).fieldCount = n;
 }
 
 ;;GETTER
-static const GravityField *wdFieldAt(const World *w, u32 idx)
+static const GravityField *wdFieldAt(World w, u32 idx)
 {
-    return (w && idx < WORLD_MAX_FIELDS) ? &(*w).fields[idx] : nullptr;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED || idx >= WORLD_MAX_FIELDS)
+        return nullptr;
+
+    return &(*d).fields[idx];
 }
 
 ;;SETTER
-static fn wdSetFieldAt(World *w, u32 idx, GravityField f)
+static fn wdSetFieldAt(World w, u32 idx, GravityField f)
 {
-    if (w && idx < WORLD_MAX_FIELDS)
-        (*w).fields[idx] = f;
+    WorldData *d = w.pointer;
+    if (d && d != FREED && idx < WORLD_MAX_FIELDS)
+        (*d).fields[idx] = f;
 }
 
 ;;GETTER
-static bool wdHasBounds(const World *w)
+static bool wdHasBounds(World w)
 {
-    return w ? (*w).hasBounds : false;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return false;
+
+    return (*d).hasBounds;
 }
 
 ;;GETTER
-static bool wdBounds2D(const World *w)
+static bool wdBounds2D(World w)
 {
-    return w ? (*w).bounds2D : false;
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return false;
+
+    return (*d).bounds2D;
 }
 
 ;;GETTER
-static vec3f wdBoundsMin(const World *w)
+static vec3f wdBoundsMin(World w)
 {
-    return w ? (*w).boundsMin : vec3f(0.0f, 0.0f, 0.0f);
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return vec3f(0.0f, 0.0f, 0.0f);
+
+    return (*d).boundsMin;
 }
 
 ;;GETTER
-static vec3f wdBoundsMax(const World *w)
+static vec3f wdBoundsMax(World w)
 {
-    return w ? (*w).boundsMax : vec3f(0.0f, 0.0f, 0.0f);
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
+        return vec3f(0.0f, 0.0f, 0.0f);
+
+    return (*d).boundsMax;
 }
 
 ;;SETTER
-static fn wdSetBoundsFields(World *w, bool has, bool is2D, vec3f minC, vec3f maxC)
+static fn wdSetBoundsFields(World w, bool has, bool is2D, vec3f minC, vec3f maxC)
 {
-    if (!w)
+    WorldData *d = w.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*w).hasBounds = has;
-    (*w).bounds2D = is2D;
-    (*w).boundsMin = minC;
-    (*w).boundsMax = maxC;
+    (*d).hasBounds = has;
+    (*d).bounds2D = is2D;
+    (*d).boundsMin = minC;
+    (*d).boundsMax = maxC;
 }
 
 ;;GETTER
@@ -213,10 +263,10 @@ static f32 contactDepth(const BoundContact *c)
     return c ? (*c).depth : 0.0f;
 }
 
-static fn wakeWorldLoop(World *w)
+static fn wakeWorldLoop(World w)
 {
-    SimLoop *loop = wdLoop(w);
-    if (loop)
+    SimLoop loop = wdLoop(w);
+    if (loop.pointer && loop.pointer != FREED)
         SimLoop_wake(loop);
 }
 
@@ -238,7 +288,7 @@ static fn resolveWallAxis(f32 *p, f32 *v, f32 halfExt, f32 lo, f32 hi,
         *v = 0.0f;
 }
 
-static fn resolveArenaWalls(World *w, Body *b)
+static fn resolveArenaWalls(World w, Body b)
 {
     if (!wdHasBounds(w) || Body_kind(b) != BODY_DYNAMIC || Body_isSleeping(b))
         return;
@@ -272,7 +322,7 @@ static fn resolveArenaWalls(World *w, Body *b)
     Body_internalApplyCorrection(b, vec3f_sub(nextPos, pos), vec3f_sub(nextVel, vel));
 }
 
-static fn resolvePair(Body *a, Body *b)
+static fn resolvePair(Body a, Body b)
 {
     f32 invA = Body_invMass(a);
     f32 invB = Body_invMass(b);
@@ -316,20 +366,28 @@ static fn resolvePair(Body *a, Body *b)
 
 static bool worldLoopStep(u64 tick, f32 dtSeconds, any ud)
 {
-    World *w = (World*) ud;
+    WorldData *wd = (WorldData*) ud;
+    if (!wd || wd == FREED)
+        return false;
+    World w = World_zero();
+    w.id = TYPE_BYTE_ARRAY;
+    w.pointer = wd;
     return World_step(w, tick, dtSeconds);
 }
 
 ;;CONSTRUCTOR
-World *World_0()
+World World_0()
 {
-    World *w = (World*) MemoryArena_alloc(Ramon_arena(), 0, sizeof(World));
-    if (!w)
-        return nullptr;
+    WorldData *d = (WorldData*) MemoryArena_alloc(Ramon_arena(), TYPE_BYTE_ARRAY, sizeof(WorldData));
+    if (!d)
+        return World_zero();
 
-    memset(w, 0, sizeof(World));
+    memset(d, 0, sizeof(WorldData));
+    World w = World_zero();
+    w.id = TYPE_BYTE_ARRAY;
+    w.pointer = d;
     pthread_mutex_init(wdLock(w), nullptr);
-    wdSetLoopBinding(w, nullptr, -1);
+    wdSetLoopBinding(w, SimLoop_zero(), -1);
     return w;
 }
 
@@ -339,21 +397,25 @@ fn World_destroy(World *world)
     if (!world)
         return;
 
-    World_detach(world);
-    TimeCache *c = wdCache(world);
-    if (c)
-        TimeCache_destroy(c);
-    pthread_mutex_destroy(wdLock(world));
-    MemoryArena_free(Ramon_arena(), world);
+    World h = *world;
+    if (!h.pointer || h.pointer == FREED)
+        return;
+
+    World_detach(*world);
+    TimeCache c = wdCache(*world);
+    if (c.pointer && c.pointer != FREED)
+        TimeCache_destroy(&c);
+    pthread_mutex_destroy(wdLock(*world));
+    (discard) Object_free(*world);
 }
 
-bool World_attach(World *world, SimLoop *loop)
+bool World_attach(World world, SimLoop loop)
 {
-    if (!world || !loop)
+    if (!world.pointer || world.pointer == FREED || !loop.pointer || loop.pointer == FREED)
         return false;
 
     World_detach(world);
-    i32 slot = SimLoop_register(loop, worldLoopStep, world);
+    i32 slot = SimLoop_register(loop, worldLoopStep, world.pointer);
     if (slot < 0)
         return false;
 
@@ -363,48 +425,48 @@ bool World_attach(World *world, SimLoop *loop)
     return true;
 }
 
-fn World_detach(World *world)
+fn World_detach(World world)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return;
 
     pthread_mutex_lock(wdLock(world));
-    SimLoop *loop = wdLoop(world);
+    SimLoop loop = wdLoop(world);
     i32 slot = wdLoopSlot(world);
-    wdSetLoopBinding(world, nullptr, -1);
+    wdSetLoopBinding(world, SimLoop_zero(), -1);
     pthread_mutex_unlock(wdLock(world));
 
-    if (loop && slot >= 0)
+    if (loop.pointer && loop.pointer != FREED && slot >= 0)
         SimLoop_unregister(loop, slot);
 }
 
-bool World_enableCache(World *world, u32 maxTicks)
+bool World_enableCache(World world, u32 maxTicks)
 {
-    if (!world || maxTicks == 0u)
+    if (!world.pointer || world.pointer == FREED || maxTicks == 0u)
         return false;
 
-    TimeCache *next = TimeCache(maxTicks, sizeof(WorldSnapshot));
-    if (!next)
+    TimeCache next = TimeCache(maxTicks, sizeof(WorldSnapshot));
+    if (!next.pointer)
         return false;
 
     pthread_mutex_lock(wdLock(world));
-    TimeCache *old = wdCache(world);
+    TimeCache old = wdCache(world);
     wdSetCache(world, next);
     pthread_mutex_unlock(wdLock(world));
 
-    if (old)
-        TimeCache_destroy(old);
+    if (old.pointer && old.pointer != FREED)
+        TimeCache_destroy(&old);
     return true;
 }
 
-bool World_backtrack(World *world, u64 tick)
+bool World_backtrack(World world, u64 tick)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return false;
 
     pthread_mutex_lock(wdLock(world));
-    TimeCache *c = wdCache(world);
-    if (!c) {
+    TimeCache c = wdCache(world);
+    if (!c.pointer || c.pointer == FREED) {
         pthread_mutex_unlock(wdLock(world));
         return false;
     }
@@ -429,27 +491,27 @@ bool World_backtrack(World *world, u64 tick)
     return ok;
 }
 
-u64 World_oldestCachedTick(const World *world)
+u64 World_oldestCachedTick(World world)
 {
-    TimeCache *c = wdCache(world);
-    return c ? TimeCache_oldestTick(c) : 0u;
+    TimeCache c = wdCache(world);
+    return (c.pointer && c.pointer != FREED) ? TimeCache_oldestTick(c) : 0u;
 }
 
-u64 World_newestCachedTick(const World *world)
+u64 World_newestCachedTick(World world)
 {
-    TimeCache *c = wdCache(world);
-    return c ? TimeCache_newestTick(c) : 0u;
+    TimeCache c = wdCache(world);
+    return (c.pointer && c.pointer != FREED) ? TimeCache_newestTick(c) : 0u;
 }
 
-u32 World_cachedCount(const World *world)
+u32 World_cachedCount(World world)
 {
-    TimeCache *c = wdCache(world);
-    return c ? TimeCache_count(c) : 0u;
+    TimeCache c = wdCache(world);
+    return (c.pointer && c.pointer != FREED) ? TimeCache_count(c) : 0u;
 }
 
-bool World_addBody(World *world, Body *body)
+bool World_addBody(World world, Body body)
 {
-    if (!world || !body)
+    if (!world.pointer || world.pointer == FREED || !body.pointer || body.pointer == FREED)
         return false;
 
     pthread_mutex_lock(wdLock(world));
@@ -465,18 +527,18 @@ bool World_addBody(World *world, Body *body)
     return true;
 }
 
-fn World_removeBody(World *world, Body *body)
+fn World_removeBody(World world, Body body)
 {
-    if (!world || !body)
+    if (!world.pointer || world.pointer == FREED || !body.pointer || body.pointer == FREED)
         return;
 
     pthread_mutex_lock(wdLock(world));
     u32 n = wdBodyCount(world);
     for (u32 i = 0u; i < n; i++) {
-        if (wdBodyAt(world, i) == body) {
+        if (wdBodyAt(world, i).pointer == body.pointer) {
             for (u32 j = i; j + 1u < n; j++)
                 wdSetBodyAt(world, j, wdBodyAt(world, j + 1u));
-            wdSetBodyAt(world, n - 1u, nullptr);
+            wdSetBodyAt(world, n - 1u, Body_zero());
             wdSetBodyCount(world, n - 1u);
             break;
         }
@@ -484,21 +546,20 @@ fn World_removeBody(World *world, Body *body)
     pthread_mutex_unlock(wdLock(world));
 }
 
-u32 World_bodyCount(const World *world)
+u32 World_bodyCount(World world)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return 0u;
 
-    World *mut = (World*) world;
-    pthread_mutex_lock(wdLock(mut));
+    pthread_mutex_lock(wdLock(world));
     u32 n = wdBodyCount(world);
-    pthread_mutex_unlock(wdLock(mut));
+    pthread_mutex_unlock(wdLock(world));
     return n;
 }
 
-bool World_addField(World *world, GravityField field)
+bool World_addField(World world, GravityField field)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return false;
 
     pthread_mutex_lock(wdLock(world));
@@ -513,9 +574,9 @@ bool World_addField(World *world, GravityField field)
     return true;
 }
 
-fn World_clearFields(World *world)
+fn World_clearFields(World world)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return;
 
     pthread_mutex_lock(wdLock(world));
@@ -523,9 +584,9 @@ fn World_clearFields(World *world)
     pthread_mutex_unlock(wdLock(world));
 }
 
-fn World_setBounds2D(World *world, f32 minX, f32 minY, f32 maxX, f32 maxY)
+fn World_setBounds2D(World world, f32 minX, f32 minY, f32 maxX, f32 maxY)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return;
 
     pthread_mutex_lock(wdLock(world));
@@ -535,9 +596,9 @@ fn World_setBounds2D(World *world, f32 minX, f32 minY, f32 maxX, f32 maxY)
     pthread_mutex_unlock(wdLock(world));
 }
 
-fn World_setBounds3D(World *world, vec3f minCorner, vec3f maxCorner)
+fn World_setBounds3D(World world, vec3f minCorner, vec3f maxCorner)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return;
 
     pthread_mutex_lock(wdLock(world));
@@ -545,9 +606,9 @@ fn World_setBounds3D(World *world, vec3f minCorner, vec3f maxCorner)
     pthread_mutex_unlock(wdLock(world));
 }
 
-fn World_clearBounds(World *world)
+fn World_clearBounds(World world)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return;
 
     pthread_mutex_lock(wdLock(world));
@@ -555,9 +616,9 @@ fn World_clearBounds(World *world)
     pthread_mutex_unlock(wdLock(world));
 }
 
-fn World_wakeAll(World *world)
+fn World_wakeAll(World world)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return;
 
     pthread_mutex_lock(wdLock(world));
@@ -568,9 +629,9 @@ fn World_wakeAll(World *world)
     wakeWorldLoop(world);
 }
 
-bool World_step(World *world, u64 tick, f32 dtSeconds)
+bool World_step(World world, u64 tick, f32 dtSeconds)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return false;
 
     f32 dt = dtSeconds;
@@ -584,8 +645,8 @@ bool World_step(World *world, u64 tick, f32 dtSeconds)
     u32 fnCount = wdFieldCount(world);
 
     for (u32 i = 0u; i < n; i++) {
-        Body *b = wdBodyAt(world, i);
-        if (!b || Body_kind(b) == BODY_STATIC || Body_isSleeping(b))
+        Body b = wdBodyAt(world, i);
+        if (!b.pointer || b.pointer == FREED || Body_kind(b) == BODY_STATIC || Body_isSleeping(b))
             continue;
 
         vec3f accel = vec3f(0.0f, 0.0f, 0.0f);
@@ -600,12 +661,12 @@ bool World_step(World *world, u64 tick, f32 dtSeconds)
     }
 
     for (u32 i = 0u; i < n; i++) {
-        Body *a = wdBodyAt(world, i);
-        if (!a)
+        Body a = wdBodyAt(world, i);
+        if (!a.pointer || a.pointer == FREED)
             continue;
         for (u32 j = i + 1u; j < n; j++) {
-            Body *b = wdBodyAt(world, j);
-            if (b)
+            Body b = wdBodyAt(world, j);
+            if (b.pointer && b.pointer != FREED)
                 resolvePair(a, b);
         }
         resolveArenaWalls(world, a);
@@ -613,8 +674,8 @@ bool World_step(World *world, u64 tick, f32 dtSeconds)
 
     u32 awake = 0u;
     for (u32 i = 0u; i < n; i++) {
-        Body *b = wdBodyAt(world, i);
-        if (!b)
+        Body b = wdBodyAt(world, i);
+        if (!b.pointer || b.pointer == FREED)
             continue;
         Body_internalUpdateSleep(b, dt);
         Body_internalPublish(b);
@@ -622,8 +683,8 @@ bool World_step(World *world, u64 tick, f32 dtSeconds)
             awake++;
     }
 
-    TimeCache *c = wdCache(world);
-    if (c && n > 0u) {
+    TimeCache c = wdCache(world);
+    if (c.pointer && c.pointer != FREED && n > 0u) {
         WorldSnapshot ws;
         memset(&ws, 0, sizeof(WorldSnapshot));
         wsnapSetCount(&ws, n);
@@ -636,20 +697,19 @@ bool World_step(World *world, u64 tick, f32 dtSeconds)
     return awake > 0u;
 }
 
-u32 World_awakeCount(const World *world)
+u32 World_awakeCount(World world)
 {
-    if (!world)
+    if (!world.pointer || world.pointer == FREED)
         return 0u;
 
-    World *mut = (World*) world;
-    pthread_mutex_lock(wdLock(mut));
+    pthread_mutex_lock(wdLock(world));
     u32 n = wdBodyCount(world);
     u32 awake = 0u;
     for (u32 i = 0u; i < n; i++) {
-        Body *b = wdBodyAt(world, i);
-        if (b && Body_kind(b) != BODY_STATIC && !Body_isSleeping(b))
+        Body b = wdBodyAt(world, i);
+        if (b.pointer && b.pointer != FREED && Body_kind(b) != BODY_STATIC && !Body_isSleeping(b))
             awake++;
     }
-    pthread_mutex_unlock(wdLock(mut));
+    pthread_mutex_unlock(wdLock(world));
     return awake;
 }

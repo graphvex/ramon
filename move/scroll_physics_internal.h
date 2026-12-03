@@ -8,7 +8,7 @@
  * Internal state for ramon's 2D ScrollPhysics controller.
  *
  * SpinLock          lock               - protects cross-thread SimLoop / UI reads
- * SimLoop          *loop               - optional attached background SimLoop
+ * SimLoop           loop               - optional attached background SimLoop
  * i32               loopSlot           - registered stepper slot (-1 when detached)
  * ScrollPhysicsMode mode               - DEADSTOP / BLIT / STRETCH / INERTIA
  * f32               maxX / maxY        - clamped scroll limits (>= 0)
@@ -23,9 +23,9 @@
  * f32               maxOvershoot       - maximum elastic displacement at edges
  * f32               backwardReturnGain - multiplier for active backward pull (default 2.0)
  */
-struct ScrollPhysics {
+struct ScrollPhysicsData {
     SpinLock lock;
-    SimLoop *loop;
+    SimLoop loop;
     i32 loopSlot;
     ScrollPhysicsMode mode;
     f32 maxX;

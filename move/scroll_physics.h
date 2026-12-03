@@ -58,42 +58,49 @@ typedef struct ScrollPhysicsSnapshot {
 } ScrollPhysicsSnapshot;
 
 ;;CLASSNAME("ScrollPhysics")
+CLASS(ScrollPhysics);
 
-typedef struct ScrollPhysics ScrollPhysics;
+static inline ScrollPhysics ScrollPhysics_zero()
+{
+    ScrollPhysics out;
+    out.id = 0;
+    out.pointer = nullptr;
+    return out;
+}
 
 /**
  * Constructs a ScrollPhysics controller allocated from Ramon_arena().
- * @return owned ScrollPhysics pointer, or nullptr on allocation failure
+ * @return owned ScrollPhysics handle, or zero handle on allocation failure
  */
-ScrollPhysics *ScrollPhysics_0();
+ScrollPhysics ScrollPhysics_0();
 #define ScrollPhysics(...) CONSTRUCTOR_DISPATCH(ScrollPhysics, __VA_ARGS__)
 
 /**
  * Detaches from any SimLoop and frees ScrollPhysics back to Ramon_arena().
- * @param sp target ScrollPhysics
+ * @param sp pointer to target ScrollPhysics handle
  */
 fn ScrollPhysics_destroy(ScrollPhysics *sp);
 
 /** Optional background SimLoop attachment */
-bool ScrollPhysics_attach(ScrollPhysics *sp, SimLoop *loop);
-fn ScrollPhysics_detach(ScrollPhysics *sp);
+bool ScrollPhysics_attach(ScrollPhysics sp, SimLoop loop);
+fn ScrollPhysics_detach(ScrollPhysics sp);
 
 /** Mode, bounds, and tuning setters */
-fn ScrollPhysics_setMode(ScrollPhysics *sp, ScrollPhysicsMode mode);
-ScrollPhysicsMode ScrollPhysics_mode(const ScrollPhysics *sp);
-fn ScrollPhysics_setBounds(ScrollPhysics *sp, f32 maxX, f32 maxY);
-fn ScrollPhysics_setFriction(ScrollPhysics *sp, f32 friction);
-f32 ScrollPhysics_friction(const ScrollPhysics *sp);
-fn ScrollPhysics_setAcceleration(ScrollPhysics *sp, f32 acceleration);
-f32 ScrollPhysics_acceleration(const ScrollPhysics *sp);
-fn ScrollPhysics_setSpring(ScrollPhysics *sp, f32 stiffness, f32 damping);
-fn ScrollPhysics_setMaxOvershoot(ScrollPhysics *sp, f32 maxOvershoot);
-fn ScrollPhysics_setBackwardReturnGain(ScrollPhysics *sp, f32 gain);
+fn ScrollPhysics_setMode(ScrollPhysics sp, ScrollPhysicsMode mode);
+ScrollPhysicsMode ScrollPhysics_mode(ScrollPhysics sp);
+fn ScrollPhysics_setBounds(ScrollPhysics sp, f32 maxX, f32 maxY);
+fn ScrollPhysics_setFriction(ScrollPhysics sp, f32 friction);
+f32 ScrollPhysics_friction(ScrollPhysics sp);
+fn ScrollPhysics_setAcceleration(ScrollPhysics sp, f32 acceleration);
+f32 ScrollPhysics_acceleration(ScrollPhysics sp);
+fn ScrollPhysics_setSpring(ScrollPhysics sp, f32 stiffness, f32 damping);
+fn ScrollPhysics_setMaxOvershoot(ScrollPhysics sp, f32 maxOvershoot);
+fn ScrollPhysics_setBackwardReturnGain(ScrollPhysics sp, f32 gain);
 
 /** Direct offset control and motion stop */
-fn ScrollPhysics_setOffset(ScrollPhysics *sp, f32 x, f32 y);
-fn ScrollPhysics_stop(ScrollPhysics *sp);
-fn ScrollPhysics_clearVelocity(ScrollPhysics *sp);
+fn ScrollPhysics_setOffset(ScrollPhysics sp, f32 x, f32 y);
+fn ScrollPhysics_stop(ScrollPhysics sp);
+fn ScrollPhysics_clearVelocity(ScrollPhysics sp);
 
 /**
  * Applies a scroll step delta (already sign-oriented in content coordinates).
@@ -105,7 +112,7 @@ fn ScrollPhysics_clearVelocity(ScrollPhysics *sp);
  * @param allowX        true when horizontal axis is permitted to move/overscroll
  * @param allowY        true when vertical axis is permitted to move/overscroll
  */
-fn ScrollPhysics_applyStep(ScrollPhysics *sp, f32 stepX, f32 stepY,
+fn ScrollPhysics_applyStep(ScrollPhysics sp, f32 stepX, f32 stepY,
                            bool allowX, bool allowY);
 
 /**
@@ -115,16 +122,16 @@ fn ScrollPhysics_applyStep(ScrollPhysics *sp, f32 stepX, f32 stepY,
  * @param dtSeconds elapsed seconds (> 0)
  * @return true while motion or overscroll remains active, false at rest
  */
-bool ScrollPhysics_step(ScrollPhysics *sp, f32 dtSeconds);
+bool ScrollPhysics_step(ScrollPhysics sp, f32 dtSeconds);
 
 /** Thread-safe snapshot and scalar getters */
-ScrollPhysicsSnapshot ScrollPhysics_snapshot(const ScrollPhysics *sp);
-f32 ScrollPhysics_offsetX(const ScrollPhysics *sp);
-f32 ScrollPhysics_offsetY(const ScrollPhysics *sp);
-f32 ScrollPhysics_overshootX(const ScrollPhysics *sp);
-f32 ScrollPhysics_overshootY(const ScrollPhysics *sp);
-f32 ScrollPhysics_velocityX(const ScrollPhysics *sp);
-f32 ScrollPhysics_velocityY(const ScrollPhysics *sp);
-bool ScrollPhysics_isActive(const ScrollPhysics *sp);
+ScrollPhysicsSnapshot ScrollPhysics_snapshot(ScrollPhysics sp);
+f32 ScrollPhysics_offsetX(ScrollPhysics sp);
+f32 ScrollPhysics_offsetY(ScrollPhysics sp);
+f32 ScrollPhysics_overshootX(ScrollPhysics sp);
+f32 ScrollPhysics_overshootY(ScrollPhysics sp);
+f32 ScrollPhysics_velocityX(ScrollPhysics sp);
+f32 ScrollPhysics_velocityY(ScrollPhysics sp);
+bool ScrollPhysics_isActive(ScrollPhysics sp);
 
 #endif

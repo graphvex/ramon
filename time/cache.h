@@ -9,26 +9,33 @@
 #include "vex.h"
 
 ;;CLASSNAME("TimeCache")
+CLASS(TimeCache);
 
-typedef struct TimeCache TimeCache;
+static inline TimeCache TimeCache_zero()
+{
+    TimeCache out;
+    out.id = 0;
+    out.pointer = nullptr;
+    return out;
+}
 
-TimeCache *TimeCache_2(u32 maxTicks, bytes slotBytes);
+TimeCache TimeCache_2(u32 maxTicks, bytes slotBytes);
 #define TimeCache(...) CONSTRUCTOR_DISPATCH(TimeCache, __VA_ARGS__)
 fn TimeCache_destroy(TimeCache *cache);
 
-bool TimeCache_record(TimeCache *cache, u64 tick, f32 simTime,
+bool TimeCache_record(TimeCache cache, u64 tick, f32 simTime,
                       const_any data, bytes len);
-bool TimeCache_read(const TimeCache *cache, u64 tick, f32 *outSimTime,
+bool TimeCache_read(TimeCache cache, u64 tick, f32 *outSimTime,
                     any outData, bytes outCap, bytes *outLen);
-bool TimeCache_readNearest(const TimeCache *cache, u64 tick, u64 *outTick,
+bool TimeCache_readNearest(TimeCache cache, u64 tick, u64 *outTick,
                            f32 *outSimTime, any outData, bytes outCap,
                            bytes *outLen);
-fn TimeCache_truncateAfter(TimeCache *cache, u64 tick);
-fn TimeCache_clear(TimeCache *cache);
+fn TimeCache_truncateAfter(TimeCache cache, u64 tick);
+fn TimeCache_clear(TimeCache cache);
 
-u32 TimeCache_count(const TimeCache *cache);
-u32 TimeCache_capacity(const TimeCache *cache);
-u64 TimeCache_oldestTick(const TimeCache *cache);
-u64 TimeCache_newestTick(const TimeCache *cache);
+u32 TimeCache_count(TimeCache cache);
+u32 TimeCache_capacity(TimeCache cache);
+u64 TimeCache_oldestTick(TimeCache cache);
+u64 TimeCache_newestTick(TimeCache cache);
 
 #endif

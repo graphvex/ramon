@@ -31,7 +31,7 @@ typedef struct TimeCacheSlot {
  * u64 oldestTick         - earliest tick currently retained
  * u64 newestTick         - latest tick currently retained
  */
-struct TimeCache {
+struct TimeCacheData {
     pthread_mutex_t lock;
     TimeCacheSlot *slots;
     u8 *payload;

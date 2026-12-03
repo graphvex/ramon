@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "time/cache_internal.h"
 #include "nio/ramon_memory.h"
 
@@ -43,103 +44,137 @@
  */
 
 ;;GETTER
-static pthread_mutex_t *tcLock(TimeCache *c)
+private pthread_mutex_t *tcLock(TimeCache c)
 {
-    return c ? &(*c).lock : nullptr;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return nullptr;
+
+    return &(*d).lock;
 }
 
 ;;GETTER
-static TimeCacheSlot *tcSlots(const TimeCache *c)
+private TimeCacheSlot *tcSlots(TimeCache c)
 {
-    return c ? (*c).slots : nullptr;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return nullptr;
+
+    return (*d).slots;
 }
 
 ;;GETTER
-static u8 *tcPayload(const TimeCache *c)
+private u8 *tcPayload(TimeCache c)
 {
-    return c ? (*c).payload : nullptr;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return nullptr;
+
+    return (*d).payload;
 }
 
 ;;GETTER
-static u32 tcCap(const TimeCache *c)
+private u32 tcCap(TimeCache c)
 {
-    return c ? (*c).capacity : 0u;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).capacity;
 }
 
 ;;GETTER
-static bytes tcSlotBytes(const TimeCache *c)
+private bytes tcSlotBytes(TimeCache c)
 {
-    return c ? (*c).slotBytes : 0u;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).slotBytes;
 }
 
 ;;GETTER
-static u32 tcCount(const TimeCache *c)
+private u32 tcCount(TimeCache c)
 {
-    return c ? (*c).count : 0u;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).count;
 }
 
 ;;GETTER
-static u64 tcOldest(const TimeCache *c)
+private u64 tcOldest(TimeCache c)
 {
-    return c ? (*c).oldestTick : 0u;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).oldestTick;
 }
 
 ;;GETTER
-static u64 tcNewest(const TimeCache *c)
+private u64 tcNewest(TimeCache c)
 {
-    return c ? (*c).newestTick : 0u;
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
+        return 0u;
+
+    return (*d).newestTick;
 }
 
 ;;SETTER
-static fn tcSetBuffers(TimeCache *c, TimeCacheSlot *slots, u8 *payload,
-                       u32 cap, bytes slotBytes)
+private fn tcSetBuffers(TimeCache c, TimeCacheSlot *slots, u8 *payload,
+                        u32 cap, bytes slotBytes)
 {
-    if (!c)
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*c).slots = slots;
-    (*c).payload = payload;
-    (*c).capacity = cap;
-    (*c).slotBytes = slotBytes;
+    (*d).slots = slots;
+    (*d).payload = payload;
+    (*d).capacity = cap;
+    (*d).slotBytes = slotBytes;
 }
 
 ;;SETTER
-static fn tcSetBounds(TimeCache *c, u32 count, u64 oldest, u64 newest)
+private fn tcSetBounds(TimeCache c, u32 count, u64 oldest, u64 newest)
 {
-    if (!c)
+    TimeCacheData *d = c.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*c).count = count;
-    (*c).oldestTick = oldest;
-    (*c).newestTick = newest;
+    (*d).count = count;
+    (*d).oldestTick = oldest;
+    (*d).newestTick = newest;
 }
 
 ;;GETTER
-static u64 slotGetTick(const TimeCacheSlot *s)
+private u64 slotGetTick(const TimeCacheSlot *s)
 {
     return s ? (*s).tick : 0u;
 }
 
 ;;GETTER
-static f32 slotGetSimTime(const TimeCacheSlot *s)
+private f32 slotGetSimTime(const TimeCacheSlot *s)
 {
     return s ? (*s).simTime : 0.0f;
 }
 
 ;;GETTER
-static bytes slotGetLen(const TimeCacheSlot *s)
+private bytes slotGetLen(const TimeCacheSlot *s)
 {
     return s ? (*s).len : 0u;
 }
 
 ;;GETTER
-static bool slotGetValid(const TimeCacheSlot *s)
+private bool slotGetValid(const TimeCacheSlot *s)
 {
     return s ? (*s).valid : false;
 }
 
 ;;SETTER
-static fn slotSetAll(TimeCacheSlot *s, u64 tick, f32 simTime, bytes len, bool valid)
+private fn slotSetAll(TimeCacheSlot *s, u64 tick, f32 simTime, bytes len, bool valid)
 {
     if (!s)
         return;
@@ -151,31 +186,36 @@ static fn slotSetAll(TimeCacheSlot *s, u64 tick, f32 simTime, bytes len, bool va
 }
 
 ;;CONSTRUCTOR
-TimeCache *TimeCache_2(u32 maxTicks, bytes slotBytes)
+TimeCache TimeCache_2(u32 maxTicks, bytes slotBytes)
 {
     if (maxTicks == 0u || slotBytes == 0u)
-        return nullptr;
+        return TimeCache_zero();
 
     MemoryArena *arena = Ramon_arena();
-    TimeCache *c = (TimeCache*) MemoryArena_alloc(arena, 0, sizeof(TimeCache));
-    if (!c)
-        return nullptr;
+    TimeCacheData *d = (TimeCacheData*) MemoryArena_alloc(
+        arena, TYPE_BYTE_ARRAY, sizeof(TimeCacheData));
+    if (!d)
+        return TimeCache_zero();
 
-    memset(c, 0, sizeof(TimeCache));
+    memset(d, 0, sizeof(TimeCacheData));
     TimeCacheSlot *slots = (TimeCacheSlot*) MemoryArena_alloc(
-        arena, 0, (bytes) maxTicks * sizeof(TimeCacheSlot));
-    u8 *payload = (u8*) MemoryArena_alloc(arena, 0, (bytes) maxTicks * slotBytes);
+        arena, TYPE_BYTE_ARRAY, (bytes) maxTicks * sizeof(TimeCacheSlot));
+    u8 *payload = (u8*) MemoryArena_alloc(
+        arena, TYPE_BYTE_ARRAY, (bytes) maxTicks * slotBytes);
     if (!slots || !payload) {
         if (slots)
             MemoryArena_free(arena, slots);
         if (payload)
             MemoryArena_free(arena, payload);
-        MemoryArena_free(arena, c);
-        return nullptr;
+        MemoryArena_free(arena, d);
+        return TimeCache_zero();
     }
 
     memset(slots, 0, (bytes) maxTicks * sizeof(TimeCacheSlot));
     memset(payload, 0, (bytes) maxTicks * slotBytes);
+    TimeCache c = TimeCache_zero();
+    c.id = TYPE_BYTE_ARRAY;
+    c.pointer = d;
     pthread_mutex_init(tcLock(c), nullptr);
     tcSetBuffers(c, slots, payload, maxTicks, slotBytes);
     tcSetBounds(c, 0u, 0u, 0u);
@@ -188,19 +228,23 @@ fn TimeCache_destroy(TimeCache *cache)
     if (!cache)
         return;
 
+    TimeCache h = *cache;
+    if (!h.pointer || h.pointer == FREED)
+        return;
+
     MemoryArena *arena = Ramon_arena();
-    pthread_mutex_destroy(tcLock(cache));
-    if (tcSlots(cache))
-        MemoryArena_free(arena, tcSlots(cache));
-    if (tcPayload(cache))
-        MemoryArena_free(arena, tcPayload(cache));
-    MemoryArena_free(arena, cache);
+    pthread_mutex_destroy(tcLock(*cache));
+    if (tcSlots(*cache))
+        MemoryArena_free(arena, tcSlots(*cache));
+    if (tcPayload(*cache))
+        MemoryArena_free(arena, tcPayload(*cache));
+    (discard) Object_free(*cache);
 }
 
-bool TimeCache_record(TimeCache *cache, u64 tick, f32 simTime,
+bool TimeCache_record(TimeCache cache, u64 tick, f32 simTime,
                       const_any data, bytes len)
 {
-    if (!cache || !data || len == 0u || len > tcSlotBytes(cache))
+    if (!cache.pointer || cache.pointer == FREED || !data || len == 0u || len > tcSlotBytes(cache))
         return false;
 
     pthread_mutex_lock(tcLock(cache));
@@ -234,8 +278,8 @@ bool TimeCache_record(TimeCache *cache, u64 tick, f32 simTime,
     return true;
 }
 
-static bool readLocked(const TimeCache *cache, u64 tick, f32 *outSimTime,
-                       any outData, bytes outCap, bytes *outLen)
+private bool readLocked(TimeCache cache, u64 tick, f32 *outSimTime,
+                        any outData, bytes outCap, bytes *outLen)
 {
     u32 cap = tcCap(cache);
     if (tcCount(cache) == 0u || cap == 0u)
@@ -258,30 +302,28 @@ static bool readLocked(const TimeCache *cache, u64 tick, f32 *outSimTime,
     return true;
 }
 
-bool TimeCache_read(const TimeCache *cache, u64 tick, f32 *outSimTime,
+bool TimeCache_read(TimeCache cache, u64 tick, f32 *outSimTime,
                     any outData, bytes outCap, bytes *outLen)
 {
-    if (!cache)
+    if (!cache.pointer || cache.pointer == FREED)
         return false;
 
-    TimeCache *mut = (TimeCache*) cache;
-    pthread_mutex_lock(tcLock(mut));
+    pthread_mutex_lock(tcLock(cache));
     bool ok = readLocked(cache, tick, outSimTime, outData, outCap, outLen);
-    pthread_mutex_unlock(tcLock(mut));
+    pthread_mutex_unlock(tcLock(cache));
     return ok;
 }
 
-bool TimeCache_readNearest(const TimeCache *cache, u64 tick, u64 *outTick,
+bool TimeCache_readNearest(TimeCache cache, u64 tick, u64 *outTick,
                            f32 *outSimTime, any outData, bytes outCap,
                            bytes *outLen)
 {
-    if (!cache)
+    if (!cache.pointer || cache.pointer == FREED)
         return false;
 
-    TimeCache *mut = (TimeCache*) cache;
-    pthread_mutex_lock(tcLock(mut));
+    pthread_mutex_lock(tcLock(cache));
     if (tcCount(cache) == 0u) {
-        pthread_mutex_unlock(tcLock(mut));
+        pthread_mutex_unlock(tcLock(cache));
         return false;
     }
 
@@ -294,13 +336,13 @@ bool TimeCache_readNearest(const TimeCache *cache, u64 tick, u64 *outTick,
     bool ok = readLocked(cache, target, outSimTime, outData, outCap, outLen);
     if (ok && outTick)
         *outTick = target;
-    pthread_mutex_unlock(tcLock(mut));
+    pthread_mutex_unlock(tcLock(cache));
     return ok;
 }
 
-fn TimeCache_truncateAfter(TimeCache *cache, u64 tick)
+fn TimeCache_truncateAfter(TimeCache cache, u64 tick)
 {
-    if (!cache)
+    if (!cache.pointer || cache.pointer == FREED)
         return;
 
     pthread_mutex_lock(tcLock(cache));
@@ -321,9 +363,9 @@ fn TimeCache_truncateAfter(TimeCache *cache, u64 tick)
     pthread_mutex_unlock(tcLock(cache));
 }
 
-fn TimeCache_clear(TimeCache *cache)
+fn TimeCache_clear(TimeCache cache)
 {
-    if (!cache)
+    if (!cache.pointer || cache.pointer == FREED)
         return;
 
     pthread_mutex_lock(tcLock(cache));
@@ -335,43 +377,40 @@ fn TimeCache_clear(TimeCache *cache)
     pthread_mutex_unlock(tcLock(cache));
 }
 
-u32 TimeCache_count(const TimeCache *cache)
+u32 TimeCache_count(TimeCache cache)
 {
-    if (!cache)
+    if (!cache.pointer || cache.pointer == FREED)
         return 0u;
 
-    TimeCache *mut = (TimeCache*) cache;
-    pthread_mutex_lock(tcLock(mut));
+    pthread_mutex_lock(tcLock(cache));
     u32 n = tcCount(cache);
-    pthread_mutex_unlock(tcLock(mut));
+    pthread_mutex_unlock(tcLock(cache));
     return n;
 }
 
-u32 TimeCache_capacity(const TimeCache *cache)
+u32 TimeCache_capacity(TimeCache cache)
 {
     return tcCap(cache);
 }
 
-u64 TimeCache_oldestTick(const TimeCache *cache)
+u64 TimeCache_oldestTick(TimeCache cache)
 {
-    if (!cache)
+    if (!cache.pointer || cache.pointer == FREED)
         return 0u;
 
-    TimeCache *mut = (TimeCache*) cache;
-    pthread_mutex_lock(tcLock(mut));
+    pthread_mutex_lock(tcLock(cache));
     u64 t = tcOldest(cache);
-    pthread_mutex_unlock(tcLock(mut));
+    pthread_mutex_unlock(tcLock(cache));
     return t;
 }
 
-u64 TimeCache_newestTick(const TimeCache *cache)
+u64 TimeCache_newestTick(TimeCache cache)
 {
-    if (!cache)
+    if (!cache.pointer || cache.pointer == FREED)
         return 0u;
 
-    TimeCache *mut = (TimeCache*) cache;
-    pthread_mutex_lock(tcLock(mut));
+    pthread_mutex_lock(tcLock(cache));
     u64 t = tcNewest(cache);
-    pthread_mutex_unlock(tcLock(mut));
+    pthread_mutex_unlock(tcLock(cache));
     return t;
 }

@@ -102,8 +102,8 @@ static bool rmEdgeRunVector(u8 vecM, u8 boundM, u8 animM, u8 kfM, u8 physM)
     if(vecM < 2u && boundM < 4u && ct.hit && (!isfinite(ct.depth) || ct.depth < 0.0f))
         return false;
 
-    Anim *anim = Anim(0.0f, 100.0f, 1.0f, CURVE_EASE, CURVE_IN_OUT);
-    if(!anim)
+    Anim anim = Anim(0.0f, 100.0f, 1.0f, CURVE_EASE, CURVE_IN_OUT);
+    if(!anim.pointer)
         return false;
 
     Anim_start(anim);
@@ -119,14 +119,14 @@ static bool rmEdgeRunVector(u8 vecM, u8 boundM, u8 animM, u8 kfM, u8 physM)
         (discard) Anim_step(anim, NAN);
 
     f32 aval = Anim_value(anim);
-    Anim_destroy(anim);
+    Anim_destroy(&anim);
     if(!isfinite(aval))
         return false;
 
     if(kfM > 0u)
     {
-        Track *tr = Track();
-        if(!tr)
+        Track tr = Track();
+        if(!tr.pointer)
             return false;
         if(kfM == 1u)
         {
@@ -145,7 +145,7 @@ static bool rmEdgeRunVector(u8 vecM, u8 boundM, u8 animM, u8 kfM, u8 physM)
         }
         Track_seek(tr, 0.5f);
         f32 tv = Track_value(tr);
-        Track_destroy(tr);
+        Track_destroy(&tr);
         if(!isfinite(tv))
             return false;
     }
@@ -155,15 +155,15 @@ static bool rmEdgeRunVector(u8 vecM, u8 boundM, u8 animM, u8 kfM, u8 physM)
         f32 mass = 1.0f;
         if(physM == 2u)
             mass = 0.0f;
-        Body *body = Body_dynamic(vec3f_3(0.0f, 10.0f, 0.0f), mass, Bound_sphere(1.0f));
-        if(!body)
+        Body body = Body_dynamic(vec3f_3(0.0f, 10.0f, 0.0f), mass, Bound_sphere(1.0f));
+        if(!body.pointer)
             return false;
         if(physM == 4u)
             Body_setVelocity(body, vec3f_3(NAN, INFINITY, -INFINITY));
         else
             Body_applyForce(body, vec3f_3(0.0f, -9.81f, 0.0f));
         vec3f pos = Body_position(body);
-        Body_destroy(body);
+        Body_destroy(&body);
         if(!isfinite(pos.x) || !isfinite(pos.y) || !isfinite(pos.z))
             return false;
     }
@@ -177,10 +177,10 @@ static bool rmEdgeRunVector(u8 vecM, u8 boundM, u8 animM, u8 kfM, u8 physM)
  */
 static bool rmEdgeTestPoisonSweeps()
 {
-    if(Anim_step(nullptr, 0.016f))
+    if(Anim_step(Anim_zero(), 0.016f))
         return false;
 
-    if(Anim_value(nullptr) != 0.0f)
+    if(Anim_value(Anim_zero()) != 0.0f)
         return false;
 
     Anim_destroy(nullptr);

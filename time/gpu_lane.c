@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "time/gpu_lane_internal.h"
 #include "nio/ramon_memory.h"
 
@@ -36,33 +37,51 @@
  * ============================================================================
  */
 
-;;GETTER
-static vthread ramonLaneWorker(const RamonGpuLane *lane)
+private vthread zeroVThread()
 {
-    return (*lane).worker;
+    vthread vt;
+    memset(&vt, 0, sizeof(vthread));
+    return vt;
+}
+
+;;GETTER
+private vthread ramonLaneWorker(RamonGpuLane lane)
+{
+    RamonGpuLaneData *d = lane.pointer;
+    if (!d || d == FREED)
+        return zeroVThread();
+
+    return (*d).worker;
 }
 
 ;;SETTER
-static fn ramonLaneSetWorker(RamonGpuLane *lane, vthread vt)
+private fn ramonLaneSetWorker(RamonGpuLane lane, vthread vt)
 {
-    (*lane).worker = vt;
+    RamonGpuLaneData *d = lane.pointer;
+    if (!d || d == FREED)
+        return;
+
+    (*d).worker = vt;
 }
 
 ;;CONSTRUCTOR
-RamonGpuLane *RamonGpuLane_1(Graphics *g)
+RamonGpuLane RamonGpuLane_1(Graphics g)
 {
-    RamonGpuLane *lane = (RamonGpuLane*) MemoryArena_alloc(
-        Ramon_arena(), 0u, sizeof(RamonGpuLane));
-    if (!lane)
-        return nullptr;
+    RamonGpuLaneData *d = (RamonGpuLaneData*) MemoryArena_alloc(
+        Ramon_arena(), TYPE_BYTE_ARRAY, sizeof(RamonGpuLaneData));
+    if (!d)
+        return RamonGpuLane_zero();
 
-    memset(lane, 0, sizeof(RamonGpuLane));
+    memset(d, 0, sizeof(RamonGpuLaneData));
     vthread vt = vthread(g, VTHREAD_ROLE_RAMON, "ramon.physics");
-    if (!vt) {
-        MemoryArena_free(Ramon_arena(), lane);
-        return nullptr;
+    if (!vt.pointer) {
+        MemoryArena_free(Ramon_arena(), d);
+        return RamonGpuLane_zero();
     }
 
+    RamonGpuLane lane = RamonGpuLane_zero();
+    lane.id = TYPE_BYTE_ARRAY;
+    lane.pointer = d;
     ramonLaneSetWorker(lane, vt);
     return lane;
 }
@@ -73,51 +92,55 @@ fn RamonGpuLane_destroy(RamonGpuLane *lane)
     if (!lane)
         return;
 
-    vthread vt = ramonLaneWorker(lane);
-    ramonLaneSetWorker(lane, nullptr);
-    if (vt)
-        vthread_destroy(vt);
+    RamonGpuLane h = *lane;
+    if (!h.pointer || h.pointer == FREED)
+        return;
 
-    MemoryArena_free(Ramon_arena(), lane);
+    vthread vt = ramonLaneWorker(*lane);
+    ramonLaneSetWorker(*lane, zeroVThread());
+    if (vt.pointer && vt.pointer != FREED)
+        vthread_destroy(&vt);
+
+    (discard) Object_free(*lane);
 }
 
-bool RamonGpuLane_submit(RamonGpuLane *lane, VThreadTaskFn stepFn, any userdata)
+bool RamonGpuLane_submit(RamonGpuLane lane, VThreadTaskFn stepFn, any userdata)
 {
-    if (!lane)
+    if (!lane.pointer || lane.pointer == FREED)
         return false;
 
     return vthread_submit(ramonLaneWorker(lane), stepFn, userdata);
 }
 
-u64 RamonGpuLane_signal(RamonGpuLane *lane)
+u64 RamonGpuLane_signal(RamonGpuLane lane)
 {
-    if (!lane)
+    if (!lane.pointer || lane.pointer == FREED)
         return 0u;
 
     return vthread_signal(ramonLaneWorker(lane));
 }
 
-bool RamonGpuLane_flush(RamonGpuLane *lane, u32 timeoutMs)
+bool RamonGpuLane_flush(RamonGpuLane lane, u32 timeoutMs)
 {
-    if (!lane)
+    if (!lane.pointer || lane.pointer == FREED)
         return false;
 
     return vthread_flush(ramonLaneWorker(lane), timeoutMs);
 }
 
 ;;GETTER
-vthread RamonGpuLane_vthread(const RamonGpuLane *lane)
+vthread RamonGpuLane_vthread(RamonGpuLane lane)
 {
-    if (!lane)
-        return nullptr;
+    if (!lane.pointer || lane.pointer == FREED)
+        return zeroVThread();
 
     return ramonLaneWorker(lane);
 }
 
 ;;GETTER
-u64 RamonGpuLane_fenceValue(const RamonGpuLane *lane)
+u64 RamonGpuLane_fenceValue(RamonGpuLane lane)
 {
-    if (!lane)
+    if (!lane.pointer || lane.pointer == FREED)
         return 0u;
 
     return vthread_fenceValue(ramonLaneWorker(lane));

@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "time/loop_internal.h"
 #include "nio/ramon_memory.h"
 
@@ -63,157 +64,173 @@
  * ============================================================================
  */
 
-static SimLoop *s_defaultLoop = nullptr;
-static SimLoop *s_animationLoop = nullptr;
+private SimLoop s_defaultLoop = { 0 };
+private SimLoop s_animationLoop = { 0 };
 
 ;;GETTER
-static Timer *slTimer(const SimLoop *l)
+private Timer slTimer(SimLoop l)
 {
-    if (!l)
-        return nullptr;
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
+        return Timer_zero();
 
-    return (*l).timer;
+    return (*d).timer;
 }
 
 ;;SETTER
-static fn slSetTimer(SimLoop *l, Timer *t)
+private fn slSetTimer(SimLoop l, Timer t)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*l).timer = t;
+    (*d).timer = t;
 }
 
 ;;GETTER
-static pthread_mutex_t *slLock(SimLoop *l)
+private pthread_mutex_t *slLock(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return nullptr;
 
-    return &(*l).lock;
+    return &(*d).lock;
 }
 
 ;;GETTER
-static SimStepper *slStepperAt(SimLoop *l, u32 idx)
+private SimStepper *slStepperAt(SimLoop l, u32 idx)
 {
-    if (!l || idx >= SIM_LOOP_MAX_STEPPERS)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED || idx >= SIM_LOOP_MAX_STEPPERS)
         return nullptr;
 
-    return &(*l).steppers[idx];
+    return &(*d).steppers[idx];
 }
 
 ;;GETTER
-static f32 slFixedDt(const SimLoop *l)
+private f32 slFixedDt(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return 1.0f / 60.0f;
 
-    return (*l).fixedDt;
+    return (*d).fixedDt;
 }
 
 ;;GETTER
-static f32 slTimeScale(const SimLoop *l)
+private f32 slTimeScale(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return 1.0f;
 
-    return (*l).timeScale;
+    return (*d).timeScale;
 }
 
 ;;GETTER
-static f32 slSimTime(const SimLoop *l)
+private f32 slSimTime(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return 0.0f;
 
-    return (*l).simTime;
+    return (*d).simTime;
 }
 
 ;;GETTER
-static u64 slTick(const SimLoop *l)
+private u64 slTick(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return 0u;
 
-    return (*l).tick;
+    return (*d).tick;
 }
 
 ;;GETTER
-static bool slFixedStep(const SimLoop *l)
+private bool slFixedStep(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return true;
 
-    return (*l).fixedStep;
+    return (*d).fixedStep;
 }
 
 ;;SETTER
-static fn slSetFixedStepFlag(SimLoop *l, bool fixed)
+private fn slSetFixedStepFlag(SimLoop l, bool fixed)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*l).fixedStep = fixed;
+    (*d).fixedStep = fixed;
 }
 
 ;;GETTER
-static bool slPaused(const SimLoop *l)
+private bool slPaused(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return false;
 
-    return (*l).paused;
+    return (*d).paused;
 }
 
 ;;GETTER
-static bool slActive(const SimLoop *l)
+private bool slActive(SimLoop l)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return false;
 
-    return (*l).active;
+    return (*d).active;
 }
 
 ;;SETTER
-static fn slSetTiming(SimLoop *l, f32 fixedDt, f32 timeScale)
+private fn slSetTiming(SimLoop l, f32 fixedDt, f32 timeScale)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*l).fixedDt = fixedDt;
-    (*l).timeScale = timeScale;
+    (*d).fixedDt = fixedDt;
+    (*d).timeScale = timeScale;
 }
 
 ;;SETTER
-static fn slSetClockState(SimLoop *l, u64 tick, f32 simTime)
+private fn slSetClockState(SimLoop l, u64 tick, f32 simTime)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*l).tick = tick;
-    (*l).simTime = simTime;
+    (*d).tick = tick;
+    (*d).simTime = simTime;
 }
 
 ;;SETTER
-static fn slSetActive(SimLoop *l, bool active)
+private fn slSetActive(SimLoop l, bool active)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*l).active = active;
+    (*d).active = active;
 }
 
 ;;SETTER
-static fn slSetPausedFlag(SimLoop *l, bool paused)
+private fn slSetPausedFlag(SimLoop l, bool paused)
 {
-    if (!l)
+    SimLoopData *d = l.pointer;
+    if (!d || d == FREED)
         return;
 
-    (*l).paused = paused;
+    (*d).paused = paused;
 }
 
 ;;GETTER
-static bool stOccupied(const SimStepper *s)
+private bool stOccupied(const SimStepper *s)
 {
     if (!s)
         return false;
@@ -222,7 +239,7 @@ static bool stOccupied(const SimStepper *s)
 }
 
 ;;GETTER
-static SimStepFn stFn(const SimStepper *s)
+private SimStepFn stFn(const SimStepper *s)
 {
     if (!s)
         return nullptr;
@@ -231,7 +248,7 @@ static SimStepFn stFn(const SimStepper *s)
 }
 
 ;;GETTER
-static any stUserdata(const SimStepper *s)
+private any stUserdata(const SimStepper *s)
 {
     if (!s)
         return nullptr;
@@ -240,7 +257,7 @@ static any stUserdata(const SimStepper *s)
 }
 
 ;;SETTER
-static fn stSet(SimStepper *s, SimStepFn fnCb, any ud, bool occ)
+private fn stSet(SimStepper *s, SimStepFn fnCb, any ud, bool occ)
 {
     if (!s)
         return;
@@ -250,7 +267,7 @@ static fn stSet(SimStepper *s, SimStepFn fnCb, any ud, bool occ)
     (*s).occupied = occ;
 }
 
-static bool runOneStepLocked(SimLoop *loop, f32 dt)
+private bool runOneStepLocked(SimLoop loop, f32 dt)
 {
     if (!isfinite(dt) || dt < 0.0f)
         dt = 0.0f;
@@ -274,13 +291,17 @@ static bool runOneStepLocked(SimLoop *loop, f32 dt)
     return anyActive;
 }
 
-static bool simLoopOnTimerTick(Timer *timer, d64 dtSeconds, u64 tickIndex, any userdata)
+private bool simLoopOnTimerTick(Timer timer, d64 dtSeconds, u64 tickIndex, any userdata)
 {
     (discard) timer;
     (discard) tickIndex;
-    SimLoop *loop = (SimLoop*) userdata;
-    if (!loop)
+    SimLoopData *ld = (SimLoopData*) userdata;
+    if (!ld || ld == FREED)
         return false;
+
+    SimLoop loop = SimLoop_zero();
+    loop.id = TYPE_BYTE_ARRAY;
+    loop.pointer = ld;
 
     pthread_mutex_lock(slLock(loop));
     if (slPaused(loop) || !slActive(loop)) {
@@ -306,14 +327,19 @@ static bool simLoopOnTimerTick(Timer *timer, d64 dtSeconds, u64 tickIndex, any u
 }
 
 ;;CONSTRUCTOR
-SimLoop *SimLoop_1(f32 tickRateHz)
+SimLoop SimLoop_1(f32 tickRateHz)
 {
     f32 hz = tickRateHz > 1.0f ? tickRateHz : 60.0f;
-    SimLoop *l = (SimLoop*) MemoryArena_alloc(Ramon_arena(), 0, sizeof(SimLoop));
-    if (!l)
-        return nullptr;
+    SimLoopData *d = (SimLoopData*) MemoryArena_alloc(
+        Ramon_arena(), TYPE_BYTE_ARRAY, sizeof(SimLoopData));
+    if (!d)
+        return SimLoop_zero();
 
-    memset(l, 0, sizeof(SimLoop));
+    memset(d, 0, sizeof(SimLoopData));
+    SimLoop l = SimLoop_zero();
+    l.id = TYPE_BYTE_ARRAY;
+    l.pointer = d;
+
     pthread_mutex_init(slLock(l), nullptr);
     slSetTiming(l, 1.0f / hz, 1.0f);
     slSetClockState(l, 0u, 0.0f);
@@ -321,18 +347,18 @@ SimLoop *SimLoop_1(f32 tickRateHz)
     slSetPausedFlag(l, false);
     slSetActive(l, false);
 
-    Timer *t = Timer((d64) hz, simLoopOnTimerTick, l);
-    if (!t) {
+    Timer t = Timer((d64) hz, simLoopOnTimerTick, d);
+    if (!t.pointer) {
         pthread_mutex_destroy(slLock(l));
-        MemoryArena_free(Ramon_arena(), l);
-        return nullptr;
+        MemoryArena_free(Ramon_arena(), d);
+        return SimLoop_zero();
     }
     slSetTimer(l, t);
     return l;
 }
 
 ;;CONSTRUCTOR
-SimLoop *SimLoop_0()
+SimLoop SimLoop_0()
 {
     return SimLoop_1(60.0f);
 }
@@ -343,43 +369,47 @@ fn SimLoop_destroy(SimLoop *loop)
     if (!loop)
         return;
 
-    Timer *t = slTimer(loop);
-    slSetTimer(loop, nullptr);
-    if (t)
-        Timer_destroy(t);
+    SimLoop h = *loop;
+    if (!h.pointer || h.pointer == FREED)
+        return;
 
-    pthread_mutex_destroy(slLock(loop));
-    MemoryArena_free(Ramon_arena(), loop);
+    Timer t = slTimer(*loop);
+    slSetTimer(*loop, Timer_zero());
+    if (t.pointer && t.pointer != FREED)
+        (discard) Timer_destroy(t);
+
+    pthread_mutex_destroy(slLock(*loop));
+    (discard) Object_free(*loop);
 }
 
-SimLoop *SimLoop_default()
+SimLoop SimLoop_default()
 {
-    if (s_defaultLoop == nullptr) {
+    if (!s_defaultLoop.pointer || s_defaultLoop.pointer == FREED) {
         s_defaultLoop = SimLoop_1(60.0f);
-        if (s_defaultLoop)
+        if (s_defaultLoop.pointer)
             (discard) SimLoop_start(s_defaultLoop);
     }
     return s_defaultLoop;
 }
 
-SimLoop *SimLoop_physics()
+SimLoop SimLoop_physics()
 {
     return SimLoop_default();
 }
 
 fn SimLoop_shutdownDefault()
 {
-    if (s_defaultLoop != nullptr) {
-        SimLoop_destroy(s_defaultLoop);
-        s_defaultLoop = nullptr;
+    if (s_defaultLoop.pointer && s_defaultLoop.pointer != FREED) {
+        SimLoop_destroy(&s_defaultLoop);
+        s_defaultLoop = SimLoop_zero();
     }
 }
 
-SimLoop *SimLoop_animation()
+SimLoop SimLoop_animation()
 {
-    if (s_animationLoop == nullptr) {
+    if (!s_animationLoop.pointer || s_animationLoop.pointer == FREED) {
         s_animationLoop = SimLoop_1(120.0f);
-        if (s_animationLoop) {
+        if (s_animationLoop.pointer) {
             SimLoop_setFixedStep(s_animationLoop, false);
             (discard) SimLoop_start(s_animationLoop);
         }
@@ -389,31 +419,31 @@ SimLoop *SimLoop_animation()
 
 fn SimLoop_shutdownAnimation()
 {
-    if (s_animationLoop != nullptr) {
-        SimLoop_destroy(s_animationLoop);
-        s_animationLoop = nullptr;
+    if (s_animationLoop.pointer && s_animationLoop.pointer != FREED) {
+        SimLoop_destroy(&s_animationLoop);
+        s_animationLoop = SimLoop_zero();
     }
 }
 
-bool SimLoop_start(SimLoop *loop)
+bool SimLoop_start(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return false;
 
     return Timer_start(slTimer(loop));
 }
 
-fn SimLoop_stop(SimLoop *loop)
+fn SimLoop_stop(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return;
 
     Timer_stop(slTimer(loop));
 }
 
-fn SimLoop_wake(SimLoop *loop)
+fn SimLoop_wake(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return;
 
     pthread_mutex_lock(slLock(loop));
@@ -422,9 +452,9 @@ fn SimLoop_wake(SimLoop *loop)
     Timer_wake(slTimer(loop));
 }
 
-i32 SimLoop_register(SimLoop *loop, SimStepFn stepFn, any userdata)
+i32 SimLoop_register(SimLoop loop, SimStepFn stepFn, any userdata)
 {
-    if (!loop || !stepFn)
+    if (!loop.pointer || loop.pointer == FREED || !stepFn)
         return -1;
 
     pthread_mutex_lock(slLock(loop));
@@ -447,9 +477,9 @@ i32 SimLoop_register(SimLoop *loop, SimStepFn stepFn, any userdata)
     return found;
 }
 
-fn SimLoop_unregister(SimLoop *loop, i32 slotId)
+fn SimLoop_unregister(SimLoop loop, i32 slotId)
 {
-    if (!loop || slotId < 0 || slotId >= SIM_LOOP_MAX_STEPPERS)
+    if (!loop.pointer || loop.pointer == FREED || slotId < 0 || slotId >= SIM_LOOP_MAX_STEPPERS)
         return;
 
     pthread_mutex_lock(slLock(loop));
@@ -458,9 +488,9 @@ fn SimLoop_unregister(SimLoop *loop, i32 slotId)
     pthread_mutex_unlock(slLock(loop));
 }
 
-fn SimLoop_setPaused(SimLoop *loop, bool paused)
+fn SimLoop_setPaused(SimLoop loop, bool paused)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return;
 
     pthread_mutex_lock(slLock(loop));
@@ -472,9 +502,9 @@ fn SimLoop_setPaused(SimLoop *loop, bool paused)
         Timer_wake(slTimer(loop));
 }
 
-fn SimLoop_setTimeScale(SimLoop *loop, f32 scale)
+fn SimLoop_setTimeScale(SimLoop loop, f32 scale)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return;
 
     f32 clamped = (isfinite(scale) && scale >= 0.0f) ? scale : 0.0f;
@@ -484,9 +514,9 @@ fn SimLoop_setTimeScale(SimLoop *loop, f32 scale)
     Timer_setTimeScale(slTimer(loop), (d64) clamped);
 }
 
-fn SimLoop_setFixedStep(SimLoop *loop, bool fixedStep)
+fn SimLoop_setFixedStep(SimLoop loop, bool fixedStep)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return;
 
     pthread_mutex_lock(slLock(loop));
@@ -494,9 +524,9 @@ fn SimLoop_setFixedStep(SimLoop *loop, bool fixedStep)
     pthread_mutex_unlock(slLock(loop));
 }
 
-bool SimLoop_stepOnce(SimLoop *loop)
+bool SimLoop_stepOnce(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return false;
 
     pthread_mutex_lock(slLock(loop));
@@ -506,9 +536,9 @@ bool SimLoop_stepOnce(SimLoop *loop)
     return anyActive;
 }
 
-fn SimLoop_rewindTick(SimLoop *loop, u64 tick, f32 simTime)
+fn SimLoop_rewindTick(SimLoop loop, u64 tick, f32 simTime)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return;
 
     pthread_mutex_lock(slLock(loop));
@@ -516,97 +546,91 @@ fn SimLoop_rewindTick(SimLoop *loop, u64 tick, f32 simTime)
     pthread_mutex_unlock(slLock(loop));
 }
 
-Timer *SimLoop_timer(SimLoop *loop)
+Timer SimLoop_timer(SimLoop loop)
 {
     return slTimer(loop);
 }
 
-Clock *SimLoop_clock(SimLoop *loop)
+Clock *SimLoop_clock(SimLoop loop)
 {
     return Timer_clock(slTimer(loop));
 }
 
-bool SimLoop_isRunning(const SimLoop *loop)
+bool SimLoop_isRunning(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return false;
 
     return Timer_isRunning(slTimer(loop));
 }
 
-bool SimLoop_isPaused(const SimLoop *loop)
+bool SimLoop_isPaused(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return false;
 
-    SimLoop *mut = (SimLoop*) loop;
-    pthread_mutex_lock(slLock(mut));
+    pthread_mutex_lock(slLock(loop));
     bool p = slPaused(loop);
-    pthread_mutex_unlock(slLock(mut));
+    pthread_mutex_unlock(slLock(loop));
     return p;
 }
 
-bool SimLoop_isFixedStep(const SimLoop *loop)
+bool SimLoop_isFixedStep(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return true;
 
-    SimLoop *mut = (SimLoop*) loop;
-    pthread_mutex_lock(slLock(mut));
+    pthread_mutex_lock(slLock(loop));
     bool f = slFixedStep(loop);
-    pthread_mutex_unlock(slLock(mut));
+    pthread_mutex_unlock(slLock(loop));
     return f;
 }
 
-bool SimLoop_hasActive(const SimLoop *loop)
+bool SimLoop_hasActive(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return false;
 
-    SimLoop *mut = (SimLoop*) loop;
-    pthread_mutex_lock(slLock(mut));
+    pthread_mutex_lock(slLock(loop));
     bool a = slActive(loop);
-    pthread_mutex_unlock(slLock(mut));
+    pthread_mutex_unlock(slLock(loop));
     return a;
 }
 
-u64 SimLoop_tick(const SimLoop *loop)
+u64 SimLoop_tick(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return 0u;
 
-    SimLoop *mut = (SimLoop*) loop;
-    pthread_mutex_lock(slLock(mut));
+    pthread_mutex_lock(slLock(loop));
     u64 t = slTick(loop);
-    pthread_mutex_unlock(slLock(mut));
+    pthread_mutex_unlock(slLock(loop));
     return t;
 }
 
-f32 SimLoop_simTime(const SimLoop *loop)
+f32 SimLoop_simTime(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return 0.0f;
 
-    SimLoop *mut = (SimLoop*) loop;
-    pthread_mutex_lock(slLock(mut));
+    pthread_mutex_lock(slLock(loop));
     f32 s = slSimTime(loop);
-    pthread_mutex_unlock(slLock(mut));
+    pthread_mutex_unlock(slLock(loop));
     return s;
 }
 
-f32 SimLoop_fixedDt(const SimLoop *loop)
+f32 SimLoop_fixedDt(SimLoop loop)
 {
     return slFixedDt(loop);
 }
 
-f32 SimLoop_timeScale(const SimLoop *loop)
+f32 SimLoop_timeScale(SimLoop loop)
 {
-    if (!loop)
+    if (!loop.pointer || loop.pointer == FREED)
         return 1.0f;
 
-    SimLoop *mut = (SimLoop*) loop;
-    pthread_mutex_lock(slLock(mut));
+    pthread_mutex_lock(slLock(loop));
     f32 sc = slTimeScale(loop);
-    pthread_mutex_unlock(slLock(mut));
+    pthread_mutex_unlock(slLock(loop));
     return sc;
 }

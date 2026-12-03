@@ -18,7 +18,7 @@ typedef enum AnimValueKind {
  * Private state of a thread-safe Anim timeline.
  *
  * pthread_mutex_t lock    - synchronizes background loop writes & main reads
- * SimLoop *loop           - optional attached background SimLoop
+ * SimLoop loop            - optional attached background SimLoop
  * i32 loopSlot            - registered slot id in SimLoop (-1 if detached)
  * AnimValueKind valKind   - scalar, RGBA8 color, vec2f, or vec3f
  * CurveKind curveKind     - curve family (NORMAL..BOUNCE)
@@ -43,9 +43,9 @@ typedef enum AnimValueKind {
  * AnimState state         - current lifecycle state
  * AnimSnapshot snap       - latest published snapshot
  */
-struct Anim {
+struct AnimData {
     pthread_mutex_t lock;
-    SimLoop *loop;
+    SimLoop loop;
     i32 loopSlot;
     AnimValueKind valKind;
     CurveKind curveKind;
